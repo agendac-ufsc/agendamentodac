@@ -209,6 +209,7 @@ PUBLIC_APP_URL
 REPLIT_APP_URL
 VERCEL_PROJECT_PRODUCTION_URL
 CRON_SECRET
+GOOGLE_NOTAS_FOLDER_ID
 ```
 
 Para a cadeia automática, os grupos críticos são:
@@ -217,6 +218,8 @@ Para a cadeia automática, os grupos críticos são:
 - e-mail: `BREVO_API_KEY`;
 - origem pública: `PUBLIC_APP_URL`, `REPLIT_APP_URL` ou `VERCEL_PROJECT_PRODUCTION_URL`;
 - cron: `CRON_SECRET`.
+
+`GOOGLE_NOTAS_FOLDER_ID` identifica a pasta privada onde a aplicação cria as notas anexadas aos eventos. A conta de serviço precisa ter permissão de edição nessa pasta.
 
 Não peça secrets ao usuário no chat. Se for necessário configurar uma variável, use o fluxo de secrets da workspace ou a configuração existente da Vercel.
 

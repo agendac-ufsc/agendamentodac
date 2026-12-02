@@ -1,0 +1,226 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {
+    NOTE_DOMAINS,
+    buildCalendarContactNoteText,
+    isOfficialEventSummary,
+    mergeCalendarAttachment,
+    escapeDriveQueryValue,
+    createCalendarContactNoteService
+} = require('./calendar-contact-note');
+
+const registration = () => ({
+    id: 'insc-42',
+    inscricaoTeste: true,
+    termoAssinado: true,
+    evento: 'Canções de Ninar Combate',
+    etapas: { evento: [{ data: '2026-11-22', horario: '18:00 às 22:00' }] },
+    termoDados: {
+        nomeCompleto: 'Carme Teste',
+        email: 'proponente@example.invalid',
+        telefone: '(48) 99999-0000',
+        cpfCnpj: 'não incluir',
+        endereco: 'não incluir'
+    }
+});
+
+test('a nota contém identificação do evento e somente os dados básicos de contato', () => {
+    const text = buildCalendarContactNoteText(registration());
+
+    assert.match(text, /22 de nov\. de 2026 \| Evento: Canções de Ninar Combate/);
+    assert.match(text, /Proponente: Carme Teste/);
+    assert.match(text, /E-mail: proponente@example\.invalid/);
+    assert.match(text, /Contato: \(48\) 99999-0000/);
+    assert.doesNotMatch(text, /cpf|cnpj|endereço|não incluir/i);
+});
+
+test('só as etapas Evento são selecionadas para receber a nota', () => {
+    assert.equal(isOfficialEventSummary('Evento: Canções de Ninar Combate'), true);
+    assert.equal(isOfficialEventSummary('Evento 2: Canções de Ninar Combate'), true);
+    assert.equal(isOfficialEventSummary('Ensaio: Canções de Ninar Combate'), false);
+    assert.equal(isOfficialEventSummary('Montagem: Canções de Ninar Combate'), false);
+});
+
+test('anexar a nota preserva anexos existentes e evita duplicar o mesmo Doc', () => {
+    const existing = [{
+        fileUrl: 'https://docs.google.com/document/d/outro-doc/edit',
+        title: 'Outro documento',
+        mimeType: 'application/vnd.google-apps.document'
+    }];
+    const file = {
+        id: 'nota-42',
+        name: 'Notas - Evento: Canções de Ninar Combate',
+        mimeType: 'application/vnd.google-apps.document',
+        webViewLink: 'https://docs.google.com/document/d/nota-42/edit'
+    };
+    const first = mergeCalendarAttachment(existing, file);
+    const second = mergeCalendarAttachment(first.attachments, file);
+
+    assert.equal(first.added, true);
+    assert.equal(first.attachments.length, 2);
+    assert.equal(first.attachments[0], existing[0]);
+    assert.equal(second.added, false);
+    assert.equal(second.attachments.length, 2);
+});
+
+test('a consulta de metadados escapa valores do Drive sem alterar identificadores simples', () => {
+    assert.equal(escapeDriveQueryValue('folder-42'), 'folder-42');
+    assert.equal(escapeDriveQueryValue("folder'42\\end"), "folder\\'42\\\\end");
+});
+
+test('cria uma nota uma vez, compartilha por domínio e anexa somente ao evento principal', async () => {
+    const agendamento = registration();
+    const files = new Map();
+    const permissions = [];
+    const events = new Map([
+        ['evento-1', {
+            id: 'evento-1',
+            calendarId: 'calendar-1',
+            summary: 'Evento: Canções de Ninar Combate',
+            attachments: [{
+                fileUrl: 'https://docs.google.com/document/d/manual/edit',
+                title: 'Anexo anterior',
+                mimeType: 'application/vnd.google-apps.document'
+            }]
+        }],
+        ['ensaio-1', {
+            id: 'ensaio-1',
+            calendarId: 'calendar-1',
+            summary: 'Ensaio: Canções de Ninar Combate',
+            attachments: []
+        }]
+    ]);
+    let nextFileId = 0;
+    let documentText = '';
+    let documentUpdates = 0;
+    let eventPatches = 0;
+    let permissionCreates = 0;
+
+    const drive = {
+        files: {
+            get: async ({ fileId }) => {
+                const file = files.get(fileId);
+                if (!file) throw Object.assign(new Error('not found'), { code: 404 });
+                return { data: file };
+            },
+            list: async ({ q }) => ({
+                data: {
+                    files: [...files.values()].filter(file => (
+                        q.includes(`value='${agendamento.id}'`)
+                        && file.appProperties?.dac_note_type === 'calendar_contact_note'
+                    ))
+                }
+            }),
+            create: async ({ requestBody }) => {
+                const file = {
+                    id: `doc-${++nextFileId}`,
+                    name: requestBody.name,
+                    mimeType: requestBody.mimeType,
+                    webViewLink: `https://docs.google.com/document/d/doc-${nextFileId}/edit`,
+                    appProperties: requestBody.appProperties
+                };
+                files.set(file.id, file);
+                return { data: file };
+            }
+        },
+        permissions: {
+            list: async () => ({ data: { permissions: [...permissions] } }),
+            create: async ({ requestBody }) => {
+                permissionCreates++;
+                const permission = { id: `permission-${permissionCreates}`, ...requestBody };
+                permissions.push(permission);
+                return { data: permission };
+            }
+        }
+    };
+    const docs = {
+        documents: {
+            get: async () => ({
+                data: {
+                    body: {
+                        content: [{ endIndex: documentText.length + 2 }]
+                    }
+                }
+            }),
+            batchUpdate: async ({ requestBody }) => {
+                documentUpdates++;
+                for (const request of requestBody.requests) {
+                    if (request.deleteContentRange) documentText = '';
+                    if (request.insertText) documentText = request.insertText.text;
+                }
+            }
+        }
+    };
+    const calendar = {
+        events: {
+            get: async ({ eventId }) => ({ data: events.get(eventId) }),
+            patch: async ({ eventId, resource, supportsAttachments }) => {
+                assert.equal(supportsAttachments, true);
+                eventPatches++;
+                events.set(eventId, { ...events.get(eventId), ...resource });
+                return { data: events.get(eventId) };
+            }
+        }
+    };
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar,
+        drive,
+        docs,
+        folderId: 'folder-42',
+        listRegistrationEvents: async () => [...events.values()],
+        saveNoteReference: async (id, calendarContactNote) => {
+            assert.equal(id, agendamento.id);
+            agendamento.calendarContactNote = calendarContactNote;
+            return true;
+        }
+    });
+
+    const first = await service.sync(agendamento);
+    const second = await service.sync(agendamento);
+
+    assert.equal(first.status, 'attached');
+    assert.equal(first.attached, 1);
+    assert.equal(second.status, 'attached');
+    assert.equal(second.attached, 0);
+    assert.equal(files.size, 1);
+    assert.equal(permissions.length, NOTE_DOMAINS.length);
+    assert.equal(permissionCreates, NOTE_DOMAINS.length);
+    assert.ok(permissions.every(permission => permission.type === 'domain' && permission.role === 'reader' && permission.allowFileDiscovery === false));
+    assert.equal(eventPatches, 1);
+    assert.equal(events.get('evento-1').attachments.length, 2);
+    assert.equal(events.get('ensaio-1').attachments.length, 0);
+    assert.equal(documentUpdates, 2);
+    assert.match(documentText, /proponente@example\.invalid/);
+    assert.equal(agendamento.calendarContactNote.status, 'attached');
+});
+
+test('não cria nota se a pasta não estiver configurada ou o contato estiver incompleto', async () => {
+    let driveCalls = 0;
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar: {},
+        drive: { files: { list: async () => { driveCalls++; } } },
+        docs: {},
+        folderId: '',
+        listRegistrationEvents: async () => [],
+        saveNoteReference: async () => true
+    });
+    const unconfigured = await service.sync(registration());
+    assert.equal(unconfigured.status, 'not_configured');
+
+    const incomplete = registration();
+    incomplete.termoDados.telefone = '';
+    const configuredService = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar: {},
+        drive: { files: { list: async () => { driveCalls++; } } },
+        docs: {},
+        folderId: 'folder-42',
+        listRegistrationEvents: async () => [],
+        saveNoteReference: async () => true
+    });
+    const result = await configuredService.sync(incomplete);
+    assert.equal(result.status, 'incomplete_contact');
+    assert.equal(driveCalls, 0);
+});

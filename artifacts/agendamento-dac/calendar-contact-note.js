@@ -1,0 +1,318 @@
+const NOTE_DOC_MIME_TYPE = 'application/vnd.google-apps.document';
+const NOTE_DOMAINS = Object.freeze(['ufsc.br', 'grad.ufsc.br']);
+const NOTE_TYPE_PROPERTY = 'calendar_contact_note';
+
+function cleanText(value) {
+    return String(value ?? '')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function formatNoteDate(value) {
+    const text = cleanText(value);
+    const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return text;
+
+    const [, year, month, day] = match;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12));
+    if (Number.isNaN(date.getTime())) return text;
+    return new Intl.DateTimeFormat('pt-BR', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+    }).format(date);
+}
+
+function getEventDateLabel(registration, termData) {
+    const scheduledEvents = Array.isArray(registration?.etapas?.evento)
+        ? registration.etapas.evento
+        : registration?.etapas?.evento
+            ? [registration.etapas.evento]
+            : [];
+    const dates = [...new Set(scheduledEvents
+        .map(event => formatNoteDate(event?.data))
+        .filter(Boolean))];
+
+    return dates.length
+        ? dates.join(', ')
+        : cleanText(termData?.dataHorarioEvento);
+}
+
+function buildCalendarContactNoteText(registration) {
+    const termData = registration?.termoDados || {};
+    const eventName = cleanText(registration?.evento || termData.nomeEvento);
+    const proposerName = cleanText(termData.nomeCompleto || registration?.nome);
+    const email = cleanText(termData.email || registration?.email);
+    const phone = cleanText(termData.telefone);
+    if (!eventName || !proposerName || !email || !phone) return null;
+
+    const date = getEventDateLabel(registration, termData);
+    const heading = [date, `Evento: ${eventName}`].filter(Boolean).join(' | ');
+    return [
+        heading,
+        '',
+        `Proponente: ${proposerName}`,
+        `E-mail: ${email}`,
+        `Contato: ${phone}`,
+        ''
+    ].join('\n');
+}
+
+function isOfficialEventSummary(summary) {
+    const stage = cleanText(summary).split(':', 1)[0];
+    return /^evento(?:\s+\d+)?$/i.test(stage);
+}
+
+function mergeCalendarAttachment(attachments, file) {
+    const fileUrl = cleanText(file?.webViewLink)
+        || (file?.id ? `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit` : '');
+    if (!fileUrl) return { attachments: Array.isArray(attachments) ? attachments : [], added: false };
+
+    const current = Array.isArray(attachments) ? attachments : [];
+    const alreadyAttached = current.some(attachment => (
+        cleanText(attachment?.fileUrl) === fileUrl
+        || (file?.id && cleanText(attachment?.fileUrl).includes(`/document/d/${file.id}/`))
+    ));
+    if (alreadyAttached) return { attachments: current, added: false };
+
+    return {
+        attachments: [...current, {
+            fileUrl,
+            title: cleanText(file?.name) || 'Notas do evento',
+            mimeType: cleanText(file?.mimeType) || NOTE_DOC_MIME_TYPE
+        }],
+        added: true
+    };
+}
+
+function escapeDriveQueryValue(value) {
+    return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function isMissingDriveFile(error) {
+    return Number(error?.code || error?.response?.status) === 404;
+}
+
+function roleCanRead(role) {
+    return new Set(['reader', 'commenter', 'writer', 'fileOrganizer', 'organizer', 'owner']).has(role);
+}
+
+function createCalendarContactNoteService({
+    auth,
+    getAuth,
+    calendar,
+    drive,
+    docs,
+    folderId,
+    listRegistrationEvents,
+    saveNoteReference,
+    now = () => new Date().toISOString()
+}) {
+    const getAuthClient = () => (typeof getAuth === 'function' ? getAuth() : auth);
+
+    async function findExistingFile(registrationId, authClient) {
+        const storedFileId = cleanText(registrationId && registrationId.calendarContactNote?.driveFileId);
+        if (storedFileId) {
+            try {
+                const existing = await drive.files.get({
+                    auth: authClient,
+                    fileId: storedFileId,
+                    fields: 'id,name,mimeType,webViewLink,parents,appProperties,trashed',
+                    supportsAllDrives: true
+                });
+                if (existing.data?.id && existing.data.trashed !== true) return existing.data;
+            } catch (error) {
+                if (!isMissingDriveFile(error)) throw error;
+            }
+        }
+
+        const escapedFolderId = escapeDriveQueryValue(folderId);
+        const escapedRegistrationId = escapeDriveQueryValue(registrationId.id);
+        const response = await drive.files.list({
+            auth: authClient,
+            q: [
+                `'${escapedFolderId}' in parents`,
+                'trashed = false',
+                `appProperties has { key='dac_registration_id' and value='${escapedRegistrationId}' }`,
+                `appProperties has { key='dac_note_type' and value='${NOTE_TYPE_PROPERTY}' }`
+            ].join(' and '),
+            pageSize: 10,
+            spaces: 'drive',
+            fields: 'files(id,name,mimeType,webViewLink,parents,appProperties)',
+            supportsAllDrives: true,
+            includeItemsFromAllDrives: true
+        });
+        return (response.data?.files || [])[0] || null;
+    }
+
+    async function createOrFindFile(registration, title, authClient) {
+        let file = await findExistingFile(registration, authClient);
+        if (file) return file;
+
+        const response = await drive.files.create({
+            auth: authClient,
+            requestBody: {
+                name: title,
+                mimeType: NOTE_DOC_MIME_TYPE,
+                parents: [folderId],
+                appProperties: {
+                    dac_registration_id: String(registration.id),
+                    dac_note_type: NOTE_TYPE_PROPERTY
+                }
+            },
+            fields: 'id,name,mimeType,webViewLink,parents,appProperties',
+            supportsAllDrives: true
+        });
+        file = response.data;
+        if (!file?.id) throw new Error('O Google Drive não retornou o ID da nota criada.');
+        return file;
+    }
+
+    async function replaceDocumentText(documentId, text, authClient) {
+        const response = await docs.documents.get({ auth: authClient, documentId });
+        const bodyContent = response.data?.body?.content || [];
+        const endIndex = bodyContent.reduce(
+            (maximum, item) => Math.max(maximum, Number(item?.endIndex) || 1),
+            2
+        );
+        const requests = [];
+        if (endIndex > 2) {
+            requests.push({
+                deleteContentRange: {
+                    range: { startIndex: 1, endIndex: endIndex - 1 }
+                }
+            });
+        }
+        requests.push({ insertText: { location: { index: 1 }, text } });
+        await docs.documents.batchUpdate({
+            auth: authClient,
+            documentId,
+            requestBody: { requests }
+        });
+    }
+
+    async function ensureDomainReadAccess(fileId, authClient) {
+        const response = await drive.permissions.list({
+            auth: authClient,
+            fileId,
+            fields: 'permissions(id,type,domain,role)',
+            supportsAllDrives: true
+        });
+        const permissions = response.data?.permissions || [];
+
+        for (const domain of NOTE_DOMAINS) {
+            const existing = permissions.find(permission => (
+                permission?.type === 'domain'
+                && String(permission.domain || '').toLowerCase() === domain
+                && roleCanRead(permission.role)
+            ));
+            if (existing) continue;
+
+            await drive.permissions.create({
+                auth: authClient,
+                fileId,
+                requestBody: {
+                    type: 'domain',
+                    domain,
+                    role: 'reader',
+                    allowFileDiscovery: false
+                },
+                fields: 'id,type,domain,role',
+                supportsAllDrives: true
+            });
+        }
+    }
+
+    async function attachToEvent(event, file, authClient) {
+        const current = await calendar.events.get({
+            auth: authClient,
+            calendarId: event.calendarId,
+            eventId: event.id
+        });
+        const { attachments, added } = mergeCalendarAttachment(current.data?.attachments, file);
+        if (!added) return false;
+
+        await calendar.events.patch({
+            auth: authClient,
+            calendarId: event.calendarId,
+            eventId: event.id,
+            supportsAttachments: true,
+            resource: { attachments }
+        });
+        return true;
+    }
+
+    async function sync(registration) {
+        if (!folderId) return { status: 'not_configured', attached: 0 };
+        if (!registration?.id || registration.inscricaoTeste !== true || registration.termoAssinado !== true) {
+            return { status: 'not_applicable', attached: 0 };
+        }
+        const authClient = getAuthClient();
+        if (!authClient) return { status: 'auth_unavailable', attached: 0 };
+
+        const text = buildCalendarContactNoteText(registration);
+        if (!text) return { status: 'incomplete_contact', attached: 0 };
+
+        let attached = 0;
+        let file = null;
+        try {
+            const events = (await listRegistrationEvents(registration))
+                .filter(event => event?.id && isOfficialEventSummary(event.summary));
+            if (!events.length) return { status: 'event_not_found', attached: 0 };
+
+            const eventName = cleanText(registration.evento || registration.termoDados?.nomeEvento);
+            const title = `Notas - Evento: ${eventName}`.slice(0, 180);
+            file = await createOrFindFile(registration, title, authClient);
+            const fileUrl = cleanText(file.webViewLink)
+                || `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`;
+            const noteFile = { ...file, webViewLink: fileUrl };
+
+            await saveNoteReference?.(registration.id, {
+                driveFileId: file.id,
+                title: cleanText(file.name) || title,
+                status: 'pending',
+                updatedAt: now()
+            });
+
+            await replaceDocumentText(file.id, text, authClient);
+            await ensureDomainReadAccess(file.id, authClient);
+
+            for (const event of events) {
+                if (await attachToEvent(event, noteFile, authClient)) attached++;
+            }
+
+            const saved = await saveNoteReference?.(registration.id, {
+                driveFileId: file.id,
+                title: cleanText(file.name) || title,
+                status: 'attached',
+                updatedAt: now(),
+                attachedEventIds: events.map(event => String(event.id))
+            });
+            return {
+                status: saved === false ? 'attached_metadata_not_saved' : 'attached',
+                attached,
+                eventCount: events.length
+            };
+        } catch (error) {
+            return {
+                status: attached > 0 ? 'partially_attached' : 'error',
+                attached,
+                error: String(error?.message || 'Falha ao sincronizar a nota do evento.')
+            };
+        }
+    }
+
+    return { sync };
+}
+
+module.exports = {
+    NOTE_DOC_MIME_TYPE,
+    NOTE_DOMAINS,
+    buildCalendarContactNoteText,
+    isOfficialEventSummary,
+    mergeCalendarAttachment,
+    escapeDriveQueryValue,
+    createCalendarContactNoteService
+};

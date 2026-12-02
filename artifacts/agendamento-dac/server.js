@@ -69,6 +69,9 @@ const {
 } = require('./schedule-time-conflicts');
 const { validateScheduleRules } = require('./schedule-rules');
 const {
+    createCalendarContactNoteService
+} = require('./calendar-contact-note');
+const {
     MAX_MATERIAL_FILES,
     MAX_MATERIAL_FILE_BYTES,
     MAX_MATERIAL_TOTAL_BYTES,
@@ -587,7 +590,9 @@ const initGoogleAuth = async () => {
                 scopes: [
                     'https://www.googleapis.com/auth/calendar',
                     'https://www.googleapis.com/auth/spreadsheets.readonly',
-                    'https://www.googleapis.com/auth/drive.readonly'
+                    'https://www.googleapis.com/auth/drive.readonly',
+                    'https://www.googleapis.com/auth/drive.file',
+                    'https://www.googleapis.com/auth/documents'
                 ],
             });
             googleAuthClient = await auth.getClient();
@@ -603,6 +608,8 @@ initGoogleAuth().catch(err => console.error('❌ [initGoogleAuth] Falha na inici
 const calendar = google.calendar({ version: 'v3' });
 const sheets = google.sheets({ version: 'v4' });
 const drive = google.drive({ version: 'v3' });
+const docs = google.docs({ version: 'v1' });
+const GOOGLE_NOTAS_FOLDER_ID = String(process.env.GOOGLE_NOTAS_FOLDER_ID || '').trim();
 let SPREADSHEET_ID = '1FFjm8WMtLGbWqFDsSwtkFfuuCaN9zNzi7RB7Z68CZAo';
 let FORMS_LINK = 'https://docs.google.com/forms/d/e/1FAIpQLSemUx54pVFiR-lyYql3Imyp82SzPaecsVIMCfFDP5-VPJ97mw/viewform?usp=dialog';
 let PERMITIR_DISPUTA = true; // Padrão é permitir disputa conforme comportamento atual
@@ -6606,6 +6613,45 @@ async function listarEventosCalendario(calendarId, privateExtendedProperty) {
     return eventos.filter(evento => evento && evento.id);
 }
 
+const calendarContactNoteService = createCalendarContactNoteService({
+    getAuth: () => googleAuthClient,
+    calendar,
+    drive,
+    docs,
+    folderId: GOOGLE_NOTAS_FOLDER_ID,
+    listRegistrationEvents: async agendamento => {
+        const id = String(agendamento?.id || '').trim();
+        const calendarId = agendamento?.calendarId
+            || CALENDAR_IDS[(agendamento?.local || 'teatro').toLowerCase()]
+            || CALENDAR_IDS.teatro;
+        if (!id) return [];
+
+        const eventos = await listarEventosCalendario(calendarId, [
+            'dac_source=sistema',
+            `dac_inscricao_id=${id}`
+        ]);
+        return eventos.map(evento => ({ ...evento, calendarId }));
+    },
+    saveNoteReference: async (id, calendarContactNote) => (
+        updateAgendamento(id, { calendarContactNote })
+    )
+});
+
+const sincronizarNotaContatoCalendario = async agendamento => {
+    if (!googleAuthClient) await initGoogleAuth();
+    const resultado = await calendarContactNoteService.sync(agendamento);
+    if (resultado.status === 'attached' || resultado.status === 'attached_metadata_not_saved') {
+        console.log(`✅ [Calendar] Nota de contato sincronizada para a inscrição ${agendamento?.id}.`);
+    } else if (!['not_applicable', 'not_configured'].includes(resultado.status)) {
+        console.warn(`⚠️ [Calendar] Nota de contato não sincronizada para a inscrição ${agendamento?.id}: ${resultado.status}${resultado.error ? ` — ${resultado.error}` : ''}`);
+    }
+    return {
+        status: resultado.status,
+        attached: resultado.attached || 0,
+        eventCount: resultado.eventCount || 0
+    };
+};
+
 async function sincronizarEtapasNoGoogleCalendar(agendamentoAnterior, etapasNovas) {
     const resultado = {
         status: 'updated',
@@ -6863,16 +6909,19 @@ app.post('/api/admin/atualizar-termo', async (req, res) => {
         if (!success) return res.status(500).json({ error: 'Não foi possível salvar o termo.' });
 
         let calendarDescriptionUpdated = null;
+        let calendarContactNote = null;
         if (marcarConcluido === true && agendamento.inscricaoTeste === true) {
             const agendamentoAtualizado = (await getAgendamentos())
                 .find(item => String(item.id) === String(id));
             calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamentoAtualizado);
+            calendarContactNote = await sincronizarNotaContatoCalendario(agendamentoAtualizado);
         }
 
         return res.json({
             success: true,
             termoAssinado: marcarConcluido === true,
-            calendarDescriptionUpdated
+            calendarDescriptionUpdated,
+            calendarContactNote
         });
     } catch (e) {
         console.error('❌ [/api/admin/atualizar-termo] erro:', e.message);
@@ -7293,6 +7342,7 @@ app.post('/api/enviar-termo-assinado', async (req, res) => {
 
         let statusSaved = true;
         let calendarDescriptionUpdated = null;
+        let calendarContactNote = null;
         if (id) {
             const camposPermitidos = [
                 'espacoTeatro', 'espacoIgreja', 'nomeEvento', 'dataHorarioEvento',
@@ -7325,6 +7375,7 @@ app.post('/api/enviar-termo-assinado', async (req, res) => {
                     .find(item => String(item.id) === String(id));
                 if (agendamento?.inscricaoTeste === true) {
                     calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamento);
+                    calendarContactNote = await sincronizarNotaContatoCalendario(agendamento);
                 }
             }
         }
@@ -7335,6 +7386,7 @@ app.post('/api/enviar-termo-assinado', async (req, res) => {
             statusSaved,
             dacEmailSent,
             calendarDescriptionUpdated,
+            calendarContactNote,
             termPdfStored: Boolean(termoPdfPersistido)
         });
     } catch (e) {
