@@ -6637,18 +6637,22 @@ const calendarContactNoteService = createCalendarContactNoteService({
     )
 });
 
-const sincronizarNotaContatoCalendario = async agendamento => {
+const sincronizarNotaContatoCalendario = async (agendamento, { includeDiagnostics = false } = {}) => {
     if (!googleAuthClient) await initGoogleAuth();
     const resultado = await calendarContactNoteService.sync(agendamento);
     if (resultado.status === 'attached' || resultado.status === 'attached_metadata_not_saved') {
-        console.log(`✅ [Calendar] Nota de contato sincronizada para a inscrição ${agendamento?.id}.`);
+        console.log(`✅ [Calendar] Nota de contato sincronizada: ${resultado.status}; anexos adicionados ${resultado.attached || 0}.`);
     } else if (!['not_applicable', 'not_configured'].includes(resultado.status)) {
-        console.warn(`⚠️ [Calendar] Nota de contato não sincronizada para a inscrição ${agendamento?.id}: ${resultado.status}${resultado.error ? ` — ${resultado.error}` : ''}`);
+        console.warn(`⚠️ [Calendar] Nota de contato não sincronizada: status=${resultado.status}; etapa=${resultado.failedStep || 'validação'}; código=${resultado.errorCode || 'indisponível'}.`);
     }
     return {
         status: resultado.status,
         attached: resultado.attached || 0,
-        eventCount: resultado.eventCount || 0
+        eventCount: resultado.eventCount || 0,
+        ...(includeDiagnostics ? {
+            failedStep: resultado.failedStep || null,
+            errorCode: resultado.errorCode || null
+        } : {})
     };
 };
 
@@ -6914,7 +6918,9 @@ app.post('/api/admin/atualizar-termo', async (req, res) => {
             const agendamentoAtualizado = (await getAgendamentos())
                 .find(item => String(item.id) === String(id));
             calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamentoAtualizado);
-            calendarContactNote = await sincronizarNotaContatoCalendario(agendamentoAtualizado);
+            calendarContactNote = await sincronizarNotaContatoCalendario(agendamentoAtualizado, {
+                includeDiagnostics: true
+            });
         }
 
         return res.json({

@@ -2553,8 +2553,20 @@ async function salvarEdicaoTermoAdmin(marcarConcluido = termoEditorCompleto) {
         status.style.color = '#15803d';
         termoEditorCompleto = marcarConcluido === true;
         termoAdminAlteracoesSalvas = !termoEditorCompleto;
+        const noteSync = data.calendarContactNote;
+        const noteSyncDetail = [
+            noteSync?.failedStep,
+            noteSync?.errorCode ? `HTTP ${noteSync.errorCode}` : ''
+        ].filter(Boolean).join(', ');
+        const noteSyncMessage = !termoEditorCompleto || !noteSync?.status
+            ? ''
+            : noteSync.status === 'attached'
+                ? ' A nota de contato foi anexada ao evento.'
+                : noteSync.status === 'attached_metadata_not_saved'
+                    ? ' A nota foi anexada, mas o status interno não foi salvo.'
+                    : ` Nota pendente: ${noteSync.status}${noteSyncDetail ? ` (${noteSyncDetail})` : ''}.`;
         status.textContent = termoEditorCompleto
-            ? 'Alterações salvas. O termo continua marcado como concluído. Os dados estão congelados novamente.'
+            ? `Alterações salvas. O termo continua marcado como concluído. Os dados estão congelados novamente.${noteSyncMessage}`
             : 'Alterações salvas no painel. O termo continua aguardando a conclusão do proponente.';
         p.termoAssinado = termoEditorCompleto;
         const pdfBtn = document.getElementById('btnGerarPDFTermo');

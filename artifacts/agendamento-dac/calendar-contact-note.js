@@ -45,7 +45,7 @@ function buildCalendarContactNoteText(registration) {
     const eventName = cleanText(registration?.evento || termData.nomeEvento);
     const proposerName = cleanText(termData.nomeCompleto || registration?.nome);
     const email = cleanText(termData.email || registration?.email);
-    const phone = cleanText(termData.telefone);
+    const phone = cleanText(termData.telefone || registration?.telefone);
     if (!eventName || !proposerName || !email || !phone) return null;
 
     const date = getEventDateLabel(registration, termData);
@@ -257,6 +257,7 @@ function createCalendarContactNoteService({
 
         let attached = 0;
         let file = null;
+        let failedStep = 'calendar_event_lookup';
         try {
             const events = (await listRegistrationEvents(registration))
                 .filter(event => event?.id && isOfficialEventSummary(event.summary));
@@ -264,11 +265,13 @@ function createCalendarContactNoteService({
 
             const eventName = cleanText(registration.evento || registration.termoDados?.nomeEvento);
             const title = `Notas - Evento: ${eventName}`.slice(0, 180);
+            failedStep = 'find_or_create_document';
             file = await createOrFindFile(registration, title, authClient);
             const fileUrl = cleanText(file.webViewLink)
                 || `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`;
             const noteFile = { ...file, webViewLink: fileUrl };
 
+            failedStep = 'save_pending_metadata';
             await saveNoteReference?.(registration.id, {
                 driveFileId: file.id,
                 title: cleanText(file.name) || title,
@@ -276,13 +279,17 @@ function createCalendarContactNoteService({
                 updatedAt: now()
             });
 
+            failedStep = 'write_document';
             await replaceDocumentText(file.id, text, authClient);
+            failedStep = 'share_domains';
             await ensureDomainReadAccess(file.id, authClient);
 
             for (const event of events) {
+                failedStep = 'attach_calendar_event';
                 if (await attachToEvent(event, noteFile, authClient)) attached++;
             }
 
+            failedStep = 'save_attached_metadata';
             const saved = await saveNoteReference?.(registration.id, {
                 driveFileId: file.id,
                 title: cleanText(file.name) || title,
@@ -296,9 +303,25 @@ function createCalendarContactNoteService({
                 eventCount: events.length
             };
         } catch (error) {
+            const status = attached > 0 ? 'partially_attached' : 'error';
+            const rawErrorCode = error?.response?.status ?? error?.code;
+            const parsedErrorCode = Number(rawErrorCode);
+            const errorCode = Number.isFinite(parsedErrorCode) ? parsedErrorCode : null;
+            try {
+                await saveNoteReference?.(registration.id, {
+                    ...(file?.id ? { driveFileId: file.id } : {}),
+                    ...(file?.name ? { title: cleanText(file.name) } : {}),
+                    status,
+                    failedStep,
+                    errorCode,
+                    updatedAt: now()
+                });
+            } catch {}
             return {
-                status: attached > 0 ? 'partially_attached' : 'error',
+                status,
                 attached,
+                failedStep,
+                errorCode,
                 error: String(error?.message || 'Falha ao sincronizar a nota do evento.')
             };
         }

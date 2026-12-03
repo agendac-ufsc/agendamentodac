@@ -34,6 +34,16 @@ test('a nota contém identificação do evento e somente os dados básicos de co
     assert.doesNotMatch(text, /cpf|cnpj|endereço|não incluir/i);
 });
 
+test('usa o telefone da inscrição quando o termo não contém telefone', () => {
+    const agendamento = registration();
+    agendamento.termoDados.telefone = '';
+    agendamento.telefone = '(48) 98888-7777';
+
+    const text = buildCalendarContactNoteText(agendamento);
+
+    assert.match(text, /Contato: \(48\) 98888-7777/);
+});
+
 test('só as etapas Evento são selecionadas para receber a nota', () => {
     assert.equal(isOfficialEventSummary('Evento: Canções de Ninar Combate'), true);
     assert.equal(isOfficialEventSummary('Evento 2: Canções de Ninar Combate'), true);
@@ -223,4 +233,35 @@ test('não cria nota se a pasta não estiver configurada ou o contato estiver in
     const result = await configuredService.sync(incomplete);
     assert.equal(result.status, 'incomplete_contact');
     assert.equal(driveCalls, 0);
+});
+
+test('registra etapa e código seguros quando a busca da pasta falha', async () => {
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar: {},
+        drive: {
+            files: {
+                list: async () => {
+                    throw Object.assign(new Error('detalhe interno'), {
+                        response: { status: 403 }
+                    });
+                }
+            }
+        },
+        docs: {},
+        folderId: 'folder-42',
+        listRegistrationEvents: async () => [{
+            id: 'evento-1',
+            calendarId: 'calendar-1',
+            summary: 'Evento: Canções de Ninar Combate'
+        }],
+        saveNoteReference: async () => true
+    });
+
+    const result = await service.sync(registration());
+
+    assert.equal(result.status, 'error');
+    assert.equal(result.failedStep, 'find_or_create_document');
+    assert.equal(result.errorCode, 403);
+    assert.equal(result.error, 'detalhe interno');
 });
