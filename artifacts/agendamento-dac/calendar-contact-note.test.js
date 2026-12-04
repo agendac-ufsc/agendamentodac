@@ -269,33 +269,66 @@ test('não cria nota se a pasta não estiver configurada ou o contato estiver in
     assert.equal(driveCalls, 0);
 });
 
-test('registra etapa e código seguros quando a busca da pasta falha', async () => {
+test('separa a falha ao buscar o Doc e retorna apenas motivo seguro', async () => {
+    let savedNote;
     const service = createCalendarContactNoteService({
-        auth: { type: 'test-auth' },
-        calendar: {},
-        drive: {
-            files: {
-                list: async () => {
-                    throw Object.assign(new Error('detalhe interno'), {
-                        response: { status: 403 }
-                    });
-                }
+        auth: { type: 'test-auth' }, calendar: {},
+        drive: { files: { list: async () => {
+            throw Object.assign(new Error('mensagem bruta que não deve sair'), {
+                response: { status: 403, data: { error: { errors: [{ reason: 'storageQuotaExceeded' }] } } }
+            });
+        } } },
+        docs: {}, folderId: 'folder-42',
+        listRegistrationEvents: async () => [{ id: 'evento-1', calendarId: 'calendar-1', summary: 'Evento: Canções de Ninar Combate' }],
+        saveNoteReference: async (_id, note) => { savedNote = note; return true; }
+    });
+    const result = await service.sync(registration());
+    assert.equal(result.status, 'error');
+    assert.equal(result.failedStep, 'find_document');
+    assert.equal(result.errorCode, 403);
+    assert.equal(result.errorReason, 'storage_quota_exceeded');
+    assert.equal(Object.hasOwn(result, 'error'), false);
+    assert.equal(savedNote.errorReason, 'storage_quota_exceeded');
+    assert.doesNotMatch(JSON.stringify(result), /mensagem bruta|storageQuotaExceeded/);
+});
+
+test('separa a falha ao criar o Doc e converte permissão em categoria segura', async () => {
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' }, calendar: {},
+        drive: { files: {
+            list: async () => ({ data: { files: [] } }),
+            create: async () => {
+                throw Object.assign(new Error('detalhe privado do Google'), {
+                    response: { status: 403, data: { error: { errors: [{ reason: 'insufficientFilePermissions' }] } } }
+                });
             }
-        },
-        docs: {},
-        folderId: 'folder-42',
-        listRegistrationEvents: async () => [{
-            id: 'evento-1',
-            calendarId: 'calendar-1',
-            summary: 'Evento: Canções de Ninar Combate'
-        }],
+        } },
+        docs: {}, folderId: 'folder-42',
+        listRegistrationEvents: async () => [{ id: 'evento-1', calendarId: 'calendar-1', summary: 'Evento: Canções de Ninar Combate' }],
         saveNoteReference: async () => true
     });
-
     const result = await service.sync(registration());
-
     assert.equal(result.status, 'error');
-    assert.equal(result.failedStep, 'find_or_create_document');
+    assert.equal(result.failedStep, 'create_document');
     assert.equal(result.errorCode, 403);
-    assert.equal(result.error, 'detalhe interno');
+    assert.equal(result.errorReason, 'permission_denied');
+    assert.equal(Object.hasOwn(result, 'error'), false);
+    assert.doesNotMatch(JSON.stringify(result), /detalhe privado|insufficientFilePermissions/);
+});
+
+test('normaliza motivos desconhecidos sem repassar conteúdo do provedor', async () => {
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' }, calendar: {},
+        drive: { files: { list: async () => {
+            throw Object.assign(new Error('informação que não pode ser exposta'), {
+                response: { status: 403, data: { error: { errors: [{ reason: 'unsafe-provider-detail' }] } } }
+            });
+        } } },
+        docs: {}, folderId: 'folder-42',
+        listRegistrationEvents: async () => [{ id: 'evento-1', calendarId: 'calendar-1', summary: 'Evento: Canções de Ninar Combate' }],
+        saveNoteReference: async () => true
+    });
+    const result = await service.sync(registration());
+    assert.equal(result.errorReason, 'google_api_error');
+    assert.doesNotMatch(JSON.stringify(result), /unsafe-provider-detail|informação que não pode ser exposta/);
 });

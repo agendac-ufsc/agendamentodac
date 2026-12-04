@@ -6651,7 +6651,8 @@ const sincronizarNotaContatoCalendario = async (agendamento, { includeDiagnostic
         eventCount: resultado.eventCount || 0,
         ...(includeDiagnostics ? {
             failedStep: resultado.failedStep || null,
-            errorCode: resultado.errorCode || null
+            errorCode: resultado.errorCode || null,
+            errorReason: resultado.errorReason || null
         } : {})
     };
 };

@@ -2561,7 +2561,8 @@ async function salvarEdicaoTermoAdmin(marcarConcluido = termoEditorCompleto) {
         const noteSync = data.calendarContactNote;
         const noteSyncDetail = [
             noteSync?.failedStep,
-            noteSync?.errorCode ? `HTTP ${noteSync.errorCode}` : ''
+            noteSync?.errorCode ? `HTTP ${noteSync.errorCode}` : '',
+            noteSync?.errorReason
         ].filter(Boolean).join(', ');
         const noteSyncMessage = !termoEditorCompleto || !noteSync?.status
             ? ''
@@ -2612,7 +2613,7 @@ async function reprocessarNotaTermoAdmin() {
         if (!response.ok || !data.success) throw new Error(data.error || 'Não foi possível reprocessar a nota.');
         const noteSync = data.calendarContactNote;
         p.calendarContactNote = noteSync || p.calendarContactNote;
-        const detail = [noteSync?.failedStep, noteSync?.errorCode ? 'HTTP ' + noteSync.errorCode : ''].filter(Boolean).join(', ');
+        const detail = [noteSync?.failedStep, noteSync?.errorCode ? 'HTTP ' + noteSync.errorCode : '', noteSync?.errorReason].filter(Boolean).join(', ');
         if (noteSync?.status === 'attached') {
             status.style.color = '#15803d';
             status.textContent = 'Nota de contato anexada ao evento.';

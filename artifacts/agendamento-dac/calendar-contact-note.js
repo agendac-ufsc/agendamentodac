@@ -95,6 +95,44 @@ function isMissingDriveFile(error) {
     return Number(error?.code || error?.response?.status) === 404;
 }
 
+const SAFE_GOOGLE_ERROR_REASONS = Object.freeze({
+    storageQuotaExceeded: 'storage_quota_exceeded',
+    insufficientFilePermissions: 'permission_denied',
+    insufficientPermissions: 'permission_denied',
+    forbidden: 'permission_denied',
+    PERMISSION_DENIED: 'permission_denied',
+    fileNotFound: 'file_not_found',
+    notFound: 'not_found',
+    NOT_FOUND: 'not_found',
+    rateLimitExceeded: 'rate_limited',
+    userRateLimitExceeded: 'rate_limited',
+    quotaExceeded: 'quota_exceeded',
+    dailyLimitExceeded: 'quota_exceeded',
+    accessNotConfigured: 'api_not_enabled',
+    serviceDisabled: 'api_not_enabled',
+    domainPolicy: 'domain_policy',
+    cannotShareAcrossDomains: 'domain_policy',
+    teamDriveFileLimitExceeded: 'shared_drive_limit_exceeded',
+    backendError: 'temporary_google_error',
+    internalError: 'temporary_google_error',
+    INTERNAL: 'temporary_google_error'
+});
+
+function getSafeGoogleErrorReason(error) {
+    const candidates = [
+        error?.response?.data?.error?.errors?.[0]?.reason,
+        error?.response?.data?.errors?.[0]?.reason,
+        error?.errors?.[0]?.reason,
+        error?.response?.data?.error?.status
+    ];
+    for (const candidate of candidates) {
+        if (typeof candidate !== 'string') continue;
+        const safeReason = SAFE_GOOGLE_ERROR_REASONS[candidate.trim()];
+        if (safeReason) return safeReason;
+    }
+    return 'google_api_error';
+}
+
 function roleCanRead(role) {
     return new Set(['reader', 'commenter', 'writer', 'fileOrganizer', 'organizer', 'owner']).has(role);
 }
@@ -151,10 +189,7 @@ function createCalendarContactNoteService({
         return (response.data?.files || [])[0] || null;
     }
 
-    async function createOrFindFile(registration, title, authClient) {
-        let file = await findExistingFile(registration, authClient);
-        if (file) return file;
-
+    async function createFile(registration, title, authClient) {
         const response = await drive.files.create({
             auth: authClient,
             requestBody: {
@@ -169,7 +204,7 @@ function createCalendarContactNoteService({
             fields: 'id,name,mimeType,webViewLink,parents,appProperties',
             supportsAllDrives: true
         });
-        file = response.data;
+        const file = response.data;
         if (!file?.id) throw new Error('O Google Drive não retornou o ID da nota criada.');
         return file;
     }
@@ -285,8 +320,12 @@ function createCalendarContactNoteService({
 
             const eventName = cleanText(registration.evento || registration.termoDados?.nomeEvento);
             const title = `Notas - Evento: ${eventName}`.slice(0, 180);
-            failedStep = 'find_or_create_document';
-            file = await createOrFindFile(registration, title, authClient);
+            failedStep = 'find_document';
+            file = await findExistingFile(registration, authClient);
+            if (!file) {
+                failedStep = 'create_document';
+                file = await createFile(registration, title, authClient);
+            }
             const fileUrl = cleanText(file.webViewLink)
                 || `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`;
             const noteFile = { ...file, webViewLink: fileUrl };
@@ -327,6 +366,7 @@ function createCalendarContactNoteService({
             const rawErrorCode = error?.response?.status ?? error?.code;
             const parsedErrorCode = Number(rawErrorCode);
             const errorCode = Number.isFinite(parsedErrorCode) ? parsedErrorCode : null;
+            const errorReason = getSafeGoogleErrorReason(error);
             try {
                 await saveNoteReference?.(registration.id, {
                     ...(file?.id ? { driveFileId: file.id } : {}),
@@ -334,16 +374,11 @@ function createCalendarContactNoteService({
                     status,
                     failedStep,
                     errorCode,
+                    errorReason,
                     updatedAt: now()
                 });
             } catch {}
-            return {
-                status,
-                attached,
-                failedStep,
-                errorCode,
-                error: String(error?.message || 'Falha ao sincronizar a nota do evento.')
-            };
+            return { status, attached, failedStep, errorCode, errorReason };
         }
     }
 
