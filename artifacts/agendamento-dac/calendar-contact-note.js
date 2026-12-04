@@ -127,8 +127,10 @@ function getSafeGoogleErrorReason(error) {
     ];
     for (const candidate of candidates) {
         if (typeof candidate !== 'string') continue;
-        const safeReason = SAFE_GOOGLE_ERROR_REASONS[candidate.trim()];
-        if (safeReason) return safeReason;
+        const key = candidate.trim();
+        if (Object.prototype.hasOwnProperty.call(SAFE_GOOGLE_ERROR_REASONS, key)) {
+            return SAFE_GOOGLE_ERROR_REASONS[key];
+        }
     }
     return 'google_api_error';
 }

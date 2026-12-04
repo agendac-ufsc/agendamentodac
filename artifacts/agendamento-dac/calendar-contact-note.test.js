@@ -321,7 +321,7 @@ test('normaliza motivos desconhecidos sem repassar conteúdo do provedor', async
         auth: { type: 'test-auth' }, calendar: {},
         drive: { files: { list: async () => {
             throw Object.assign(new Error('informação que não pode ser exposta'), {
-                response: { status: 403, data: { error: { errors: [{ reason: 'unsafe-provider-detail' }] } } }
+                response: { status: 403, data: { error: { errors: [{ reason: '__proto__' }] } } }
             });
         } } },
         docs: {}, folderId: 'folder-42',
@@ -330,5 +330,5 @@ test('normaliza motivos desconhecidos sem repassar conteúdo do provedor', async
     });
     const result = await service.sync(registration());
     assert.equal(result.errorReason, 'google_api_error');
-    assert.doesNotMatch(JSON.stringify(result), /unsafe-provider-detail|informação que não pode ser exposta/);
+    assert.doesNotMatch(JSON.stringify(result), /__proto__|informação que não pode ser exposta/);
 });
