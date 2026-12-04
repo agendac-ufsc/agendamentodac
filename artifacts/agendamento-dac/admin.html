@@ -866,6 +866,9 @@
         <button id="btnReenviarTermoEdicao" class="btn-save-modal" style="background:#d97706" onclick="reenviarTermoParaProponente()">
                     <i class="fas fa-paper-plane"></i> Reenviar para o proponente
                 </button>
+        <button id="btnReprocessarNotaTermoAdmin" type="button" class="btn-save-modal" style="background:#2563eb;display:none" onclick="reprocessarNotaTermoAdmin()">
+                    <i class="fas fa-sync-alt"></i> Reprocessar nota
+                </button>
         <button id="btnEditarTermoAdmin" class="btn-save-modal" style="background:#764ba2" onclick="ativarEdicaoTermoAdmin()">
                     <i class="fas fa-edit"></i> Editar
                 </button>
@@ -2487,9 +2490,11 @@ function setModoEdicaoTermoAdmin(editando) {
     const btnEditar = document.getElementById('btnEditarTermoAdmin');
     const btnSalvar = document.getElementById('btnSalvarTermoAdmin');
     const btnReenviar = document.getElementById('btnReenviarTermoEdicao');
+    const btnReprocessarNota = document.getElementById('btnReprocessarNotaTermoAdmin');
     if (btnEditar) btnEditar.style.display = editando ? 'none' : 'inline-flex';
     if (btnSalvar) btnSalvar.style.display = editando ? 'inline-flex' : 'none';
     if (btnReenviar) btnReenviar.style.display = editando ? 'none' : 'inline-flex';
+    if (btnReprocessarNota) btnReprocessarNota.style.display = (!editando && termoEditorCompleto && userRole === 'admin') ? 'inline-flex' : 'none';
     const modal = document.getElementById('modalEditarTermo');
     if (modal) modal.dataset.editando = editando ? 'true' : 'false';
     atualizarBotaoAtualizarInformacoesTermo();
@@ -2583,6 +2588,48 @@ async function salvarEdicaoTermoAdmin(marcarConcluido = termoEditorCompleto) {
     } finally {
         btn.disabled = false;
         btn.innerHTML = original;
+    }
+}
+
+async function reprocessarNotaTermoAdmin() {
+    if (userRole !== 'admin' || !termoEditorCompleto || !obterRegistroEditorTermo()) return false;
+    const p = obterEtapaEditorTermo();
+    if (!p?.id) return false;
+
+    const status = document.getElementById('adminTermoStatus');
+    const btn = document.getElementById('btnReprocessarNotaTermoAdmin');
+    const original = btn?.innerHTML || '<i class="fas fa-sync-alt"></i> Reprocessar nota';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sincronizando...'; }
+    status.style.color = '#666';
+    status.textContent = 'Sincronizando a nota com o Google Calendar...';
+    try {
+        const response = await fetch('/api/admin/atualizar-termo', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: p.id, termoDados: coletarEdicaoTermoAdmin(), marcarConcluido: true })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) throw new Error(data.error || 'Não foi possível reprocessar a nota.');
+        const noteSync = data.calendarContactNote;
+        p.calendarContactNote = noteSync || p.calendarContactNote;
+        const detail = [noteSync?.failedStep, noteSync?.errorCode ? 'HTTP ' + noteSync.errorCode : ''].filter(Boolean).join(', ');
+        if (noteSync?.status === 'attached') {
+            status.style.color = '#15803d';
+            status.textContent = 'Nota de contato anexada ao evento.';
+        } else if (noteSync?.status === 'attached_metadata_not_saved') {
+            status.style.color = '#b45309';
+            status.textContent = 'A nota foi anexada, mas o status interno não foi salvo.';
+        } else {
+            status.style.color = '#b45309';
+            status.textContent = 'Nota pendente: ' + (noteSync?.status || 'sem resultado') + (detail ? ' (' + detail + ')' : '') + '.';
+        }
+        return true;
+    } catch (error) {
+        status.style.color = '#b91c1c';
+        status.textContent = error.message || 'Não foi possível reprocessar a nota.';
+        return false;
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = original; }
     }
 }
 

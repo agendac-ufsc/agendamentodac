@@ -6914,13 +6914,17 @@ app.post('/api/admin/atualizar-termo', async (req, res) => {
 
         let calendarDescriptionUpdated = null;
         let calendarContactNote = null;
-        if (marcarConcluido === true && agendamento.inscricaoTeste === true) {
+        if (marcarConcluido === true) {
             const agendamentoAtualizado = (await getAgendamentos())
                 .find(item => String(item.id) === String(id));
-            calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamentoAtualizado);
-            calendarContactNote = await sincronizarNotaContatoCalendario(agendamentoAtualizado, {
-                includeDiagnostics: true
-            });
+            if (agendamentoAtualizado) {
+                if (agendamentoAtualizado.inscricaoTeste === true) {
+                    calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamentoAtualizado);
+                }
+                calendarContactNote = await sincronizarNotaContatoCalendario(agendamentoAtualizado, {
+                    includeDiagnostics: true
+                });
+            }
         }
 
         return res.json({
@@ -7379,8 +7383,10 @@ app.post('/api/enviar-termo-assinado', async (req, res) => {
             if (statusSaved && !String(id).startsWith('forms_')) {
                 const agendamento = (await getAgendamentos())
                     .find(item => String(item.id) === String(id));
-                if (agendamento?.inscricaoTeste === true) {
-                    calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamento);
+                if (agendamento) {
+                    if (agendamento.inscricaoTeste === true) {
+                        calendarDescriptionUpdated = await atualizarCalendarioComSinopseInscricao(agendamento);
+                    }
                     calendarContactNote = await sincronizarNotaContatoCalendario(agendamento);
                 }
             }

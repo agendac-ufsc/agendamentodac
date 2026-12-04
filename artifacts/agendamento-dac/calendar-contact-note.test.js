@@ -80,6 +80,8 @@ test('a consulta de metadados escapa valores do Drive sem alterar identificadore
 
 test('cria uma nota uma vez, compartilha por domínio e anexa somente ao evento principal', async () => {
     const agendamento = registration();
+    agendamento.inscricaoTeste = false;
+    agendamento.termoAssinado = 'true';
     const files = new Map();
     const permissions = [];
     const events = new Map([
@@ -203,6 +205,38 @@ test('cria uma nota uma vez, compartilha por domínio e anexa somente ao evento 
     assert.equal(documentUpdates, 2);
     assert.match(documentText, /proponente@example\.invalid/);
     assert.equal(agendamento.calendarContactNote.status, 'attached');
+});
+
+test('sincroniza termo assinado sem depender da flag interna de inscrição', async () => {
+    const agendamento = { ...registration(), inscricaoTeste: false, termoAssinado: 'true' };
+    let eventLookupCalled = false;
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar: {},
+        drive: {},
+        docs: {},
+        folderId: 'folder-42',
+        listRegistrationEvents: async () => { eventLookupCalled = true; return []; },
+        saveNoteReference: async () => true
+    });
+    const result = await service.sync(agendamento);
+    assert.equal(eventLookupCalled, true);
+    assert.equal(result.status, 'event_not_found');
+});
+
+test('persiste quais dados de contato faltam antes de criar a nota', async () => {
+    const agendamento = registration();
+    agendamento.termoDados.telefone = '';
+    let savedNote;
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' }, calendar: {}, drive: {}, docs: {}, folderId: 'folder-42',
+        listRegistrationEvents: async () => [],
+        saveNoteReference: async (_id, note) => { savedNote = note; return true; }
+    });
+    const result = await service.sync(agendamento);
+    assert.equal(result.status, 'incomplete_contact');
+    assert.deepEqual(result.missingFields, ['telefone']);
+    assert.deepEqual(savedNote.missingFields, ['telefone']);
 });
 
 test('não cria nota se a pasta não estiver configurada ou o contato estiver incompleto', async () => {

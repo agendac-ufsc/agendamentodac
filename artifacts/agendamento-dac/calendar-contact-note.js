@@ -99,6 +99,10 @@ function roleCanRead(role) {
     return new Set(['reader', 'commenter', 'writer', 'fileOrganizer', 'organizer', 'owner']).has(role);
 }
 
+function isTrue(value) {
+    return value === true || String(value ?? '').trim().toLowerCase() === 'true';
+}
+
 function createCalendarContactNoteService({
     auth,
     getAuth,
@@ -246,14 +250,30 @@ function createCalendarContactNoteService({
 
     async function sync(registration) {
         if (!folderId) return { status: 'not_configured', attached: 0 };
-        if (!registration?.id || registration.inscricaoTeste !== true || registration.termoAssinado !== true) {
+        if (!registration?.id || !isTrue(registration.termoAssinado)) {
             return { status: 'not_applicable', attached: 0 };
         }
         const authClient = getAuthClient();
         if (!authClient) return { status: 'auth_unavailable', attached: 0 };
 
         const text = buildCalendarContactNoteText(registration);
-        if (!text) return { status: 'incomplete_contact', attached: 0 };
+        if (!text) {
+            const termData = registration.termoDados || {};
+            const missingFields = [];
+            if (!cleanText(registration.evento || termData.nomeEvento)) missingFields.push('evento');
+            if (!cleanText(termData.nomeCompleto || registration.nome)) missingFields.push('nome');
+            if (!cleanText(termData.email || registration.email)) missingFields.push('email');
+            if (!cleanText(termData.telefone || registration.telefone)) missingFields.push('telefone');
+            try {
+                await saveNoteReference?.(registration.id, {
+                    ...(registration.calendarContactNote || {}),
+                    status: 'incomplete_contact',
+                    missingFields,
+                    updatedAt: now()
+                });
+            } catch {}
+            return { status: 'incomplete_contact', attached: 0, missingFields };
+        }
 
         let attached = 0;
         let file = null;
