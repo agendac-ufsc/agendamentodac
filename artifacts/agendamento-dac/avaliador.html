@@ -298,15 +298,15 @@
     <div class="login-box">
         <h1>🎭 Painel do Avaliador</h1>
         <p>DAC — UFSC</p>
-        <form id="evaluatorLoginForm" onsubmit="event.preventDefault(); doLogin()">
+        <form id="evaluatorLoginForm" autocomplete="off" onsubmit="event.preventDefault(); doLogin()">
             <div class="form-field">
-                <label>Seu E-mail</label>
-                <input type="email" id="viewerEmail" placeholder="avaliador@exemplo.com">
+                <label for="viewerEmail">Seu E-mail</label>
+                <input type="email" id="viewerEmail" name="evaluator_login_email" autocomplete="off" placeholder="avaliador@exemplo.com">
             </div>
             <div class="form-field">
-                <label>Senha</label>
+                <label for="viewerPass">Senha</label>
                 <div class="password-wrap">
-                    <input type="password" id="viewerPass" placeholder="••••••••">
+                    <input type="password" id="viewerPass" name="evaluator_login_password" autocomplete="new-password" placeholder="••••••••">
                     <button type="button" class="toggle-password" aria-label="Mostrar senha" title="Mostrar senha" onclick="togglePasswordVisibility('viewerPass', this)">
                         <i class="fa-solid fa-eye"></i>
                     </button>
