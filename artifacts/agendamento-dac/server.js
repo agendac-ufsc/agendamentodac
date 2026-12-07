@@ -610,6 +610,8 @@ const sheets = google.sheets({ version: 'v4' });
 const drive = google.drive({ version: 'v3' });
 const docs = google.docs({ version: 'v1' });
 const GOOGLE_NOTAS_FOLDER_ID = String(process.env.GOOGLE_NOTAS_FOLDER_ID || '').trim();
+const GOOGLE_NOTAS_WEBHOOK_URL = String(process.env.GOOGLE_NOTAS_WEBHOOK_URL || '').trim();
+const GOOGLE_NOTAS_WEBHOOK_SECRET = String(process.env.GOOGLE_NOTAS_WEBHOOK_SECRET || '').trim();
 let SPREADSHEET_ID = '1FFjm8WMtLGbWqFDsSwtkFfuuCaN9zNzi7RB7Z68CZAo';
 let FORMS_LINK = 'https://docs.google.com/forms/d/e/1FAIpQLSemUx54pVFiR-lyYql3Imyp82SzPaecsVIMCfFDP5-VPJ97mw/viewform?usp=dialog';
 let PERMITIR_DISPUTA = true; // Padrão é permitir disputa conforme comportamento atual
@@ -1051,6 +1053,7 @@ app.get('/api/debug', async (req, res) => {
         UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN ? '✅ definido' : '❌ NÃO DEFINIDO',
         GOOGLE_SERVICE_ACCOUNT_KEY: process.env.GOOGLE_SERVICE_ACCOUNT_KEY ? '✅ definido' : '❌ NÃO DEFINIDO',
         GOOGLE_NOTAS_FOLDER_ID: GOOGLE_NOTAS_FOLDER_ID ? '✅ definido' : '❌ NÃO DEFINIDO',
+        GOOGLE_NOTAS_WEBHOOK_URL: GOOGLE_NOTAS_WEBHOOK_URL ? '✅ definido' : '❌ NÃO DEFINIDO',
         BREVO_API_KEY: process.env.BREVO_API_KEY ? '✅ definido' : '❌ NÃO DEFINIDO',
         SENDER_EMAIL: process.env.SENDER_EMAIL || '❌ NÃO DEFINIDO',
         ADMIN_EMAIL: process.env.ADMIN_EMAIL || '❌ NÃO DEFINIDO',
@@ -6690,6 +6693,8 @@ const calendarContactNoteService = createCalendarContactNoteService({
     drive,
     docs,
     folderId: GOOGLE_NOTAS_FOLDER_ID,
+    noteWebhookUrl: GOOGLE_NOTAS_WEBHOOK_URL,
+    noteWebhookSecret: GOOGLE_NOTAS_WEBHOOK_SECRET,
     listRegistrationEvents: async agendamento => {
         const id = String(agendamento?.id || '').trim();
         if (!id) return [];

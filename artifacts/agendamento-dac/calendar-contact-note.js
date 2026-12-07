@@ -150,11 +150,15 @@ function createCalendarContactNoteService({
     drive,
     docs,
     folderId,
+    noteWebhookUrl = '',
+    noteWebhookSecret = '',
+    postNoteWebhook = null,
     listRegistrationEvents,
     saveNoteReference,
     now = () => new Date().toISOString()
 }) {
     const getAuthClient = () => (typeof getAuth === 'function' ? getAuth() : auth);
+    const webhookUrl = cleanText(noteWebhookUrl);
 
     async function findExistingFile(registrationId, authClient) {
         const storedFileId = cleanText(registrationId && registrationId.calendarContactNote?.driveFileId);
@@ -289,8 +293,49 @@ function createCalendarContactNoteService({
         return true;
     }
 
+    async function syncDocumentViaWebhook(registration, title, text) {
+        const payload = {
+            ...(cleanText(noteWebhookSecret) ? { secret: cleanText(noteWebhookSecret) } : {}),
+            registrationId: String(registration.id),
+            driveFileId: cleanText(registration?.calendarContactNote?.driveFileId) || null,
+            folderId: cleanText(folderId) || null,
+            title,
+            text,
+            domains: NOTE_DOMAINS
+        };
+        let data;
+        if (typeof postNoteWebhook === 'function') {
+            data = await postNoteWebhook(webhookUrl, payload);
+        } else {
+            const response = await fetch(webhookUrl, {
+                method: 'POST',
+                redirect: 'follow',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            data = await response.json().catch(() => null);
+            if (!response.ok) {
+                const err = new Error(data?.error || `Webhook HTTP ${response.status}`);
+                err.code = response.status;
+                throw err;
+            }
+        }
+        if (!data || data.success === false || !cleanText(data.id)) {
+            const err = new Error(data?.error || 'O Apps Script não retornou o ID do documento.');
+            if (Number.isFinite(Number(data?.status))) err.code = Number(data.status);
+            throw err;
+        }
+        return {
+            id: cleanText(data.id),
+            name: cleanText(data.name) || title,
+            mimeType: cleanText(data.mimeType) || NOTE_DOC_MIME_TYPE,
+            webViewLink: cleanText(data.webViewLink)
+                || `https://docs.google.com/document/d/${encodeURIComponent(cleanText(data.id))}/edit`
+        };
+    }
+
     async function sync(registration) {
-        if (!folderId) return { status: 'not_configured', attached: 0 };
+        if (!folderId && !webhookUrl) return { status: 'not_configured', attached: 0 };
         if (!registration?.id || !isTrue(registration.termoAssinado)) {
             return { status: 'not_applicable', attached: 0 };
         }
@@ -326,28 +371,42 @@ function createCalendarContactNoteService({
 
             const eventName = cleanText(registration.evento || registration.termoDados?.nomeEvento);
             const title = `Notas - Evento: ${eventName}`.slice(0, 180);
-            failedStep = 'find_document';
-            file = await findExistingFile(registration, authClient);
-            if (!file) {
-                failedStep = 'create_document';
-                file = await createFile(registration, title, authClient);
+            let noteFile;
+            if (webhookUrl) {
+                failedStep = 'webhook_document';
+                file = await syncDocumentViaWebhook(registration, title, text);
+                noteFile = file;
+                failedStep = 'save_pending_metadata';
+                await saveNoteReference?.(registration.id, {
+                    driveFileId: file.id,
+                    title: cleanText(file.name) || title,
+                    status: 'pending',
+                    updatedAt: now()
+                });
+            } else {
+                failedStep = 'find_document';
+                file = await findExistingFile(registration, authClient);
+                if (!file) {
+                    failedStep = 'create_document';
+                    file = await createFile(registration, title, authClient);
+                }
+                const fileUrl = cleanText(file.webViewLink)
+                    || `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`;
+                noteFile = { ...file, webViewLink: fileUrl };
+
+                failedStep = 'save_pending_metadata';
+                await saveNoteReference?.(registration.id, {
+                    driveFileId: file.id,
+                    title: cleanText(file.name) || title,
+                    status: 'pending',
+                    updatedAt: now()
+                });
+
+                failedStep = 'write_document';
+                await replaceDocumentText(file.id, text, authClient);
+                failedStep = 'share_domains';
+                await ensureDomainReadAccess(file.id, authClient);
             }
-            const fileUrl = cleanText(file.webViewLink)
-                || `https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`;
-            const noteFile = { ...file, webViewLink: fileUrl };
-
-            failedStep = 'save_pending_metadata';
-            await saveNoteReference?.(registration.id, {
-                driveFileId: file.id,
-                title: cleanText(file.name) || title,
-                status: 'pending',
-                updatedAt: now()
-            });
-
-            failedStep = 'write_document';
-            await replaceDocumentText(file.id, text, authClient);
-            failedStep = 'share_domains';
-            await ensureDomainReadAccess(file.id, authClient);
 
             for (const event of events) {
                 failedStep = 'attach_calendar_event';

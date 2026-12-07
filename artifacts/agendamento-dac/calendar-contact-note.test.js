@@ -332,3 +332,49 @@ test('normaliza motivos desconhecidos sem repassar conteúdo do provedor', async
     assert.equal(result.errorReason, 'google_api_error');
     assert.doesNotMatch(JSON.stringify(result), /__proto__|informação que não pode ser exposta/);
 });
+
+test('cria a nota via webhook do Apps Script e anexa ao evento no Calendar mesmo sem folderId', async () => {
+    let webhookCalledWith = null;
+    let patchedAttachments = null;
+    let savedNote = null;
+
+    const service = createCalendarContactNoteService({
+        auth: { type: 'test-auth' },
+        calendar: {
+            events: {
+                get: async () => ({ data: { id: 'evento-1', attachments: [] } }),
+                patch: async ({ resource }) => {
+                    patchedAttachments = resource.attachments;
+                    return { data: {} };
+                }
+            }
+        },
+        drive: {},
+        docs: {},
+        folderId: '',
+        noteWebhookUrl: 'https://script.google.com/macros/s/test/exec',
+        noteWebhookSecret: 'segredo-123',
+        postNoteWebhook: async (url, payload) => {
+            webhookCalledWith = { url, payload };
+            return {
+                success: true,
+                id: 'doc-apps-script-1',
+                name: payload.title,
+                webViewLink: 'https://docs.google.com/document/d/doc-apps-script-1/edit'
+            };
+        },
+        listRegistrationEvents: async () => [{ id: 'evento-1', calendarId: 'calendar-1', summary: 'Evento: Canções de Ninar Combate' }],
+        saveNoteReference: async (_id, note) => { savedNote = note; return true; }
+    });
+
+    const result = await service.sync(registration());
+    assert.equal(result.status, 'attached');
+    assert.equal(result.attached, 1);
+    assert.equal(webhookCalledWith.url, 'https://script.google.com/macros/s/test/exec');
+    assert.equal(webhookCalledWith.payload.secret, 'segredo-123');
+    assert.equal(patchedAttachments.length, 1);
+    assert.equal(patchedAttachments[0].fileUrl, 'https://docs.google.com/document/d/doc-apps-script-1/edit');
+    assert.equal(savedNote.status, 'attached');
+    assert.equal(savedNote.driveFileId, 'doc-apps-script-1');
+});
+
