@@ -1050,6 +1050,7 @@ app.get('/api/debug', async (req, res) => {
         UPSTASH_REDIS_REST_URL: process.env.UPSTASH_REDIS_REST_URL ? `${process.env.UPSTASH_REDIS_REST_URL.slice(0, 30)}...` : '❌ NÃO DEFINIDO',
         UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN ? '✅ definido' : '❌ NÃO DEFINIDO',
         GOOGLE_SERVICE_ACCOUNT_KEY: process.env.GOOGLE_SERVICE_ACCOUNT_KEY ? '✅ definido' : '❌ NÃO DEFINIDO',
+        GOOGLE_NOTAS_FOLDER_ID: GOOGLE_NOTAS_FOLDER_ID ? '✅ definido' : '❌ NÃO DEFINIDO',
         BREVO_API_KEY: process.env.BREVO_API_KEY ? '✅ definido' : '❌ NÃO DEFINIDO',
         SENDER_EMAIL: process.env.SENDER_EMAIL || '❌ NÃO DEFINIDO',
         ADMIN_EMAIL: process.env.ADMIN_EMAIL || '❌ NÃO DEFINIDO',
@@ -6691,16 +6692,42 @@ const calendarContactNoteService = createCalendarContactNoteService({
     folderId: GOOGLE_NOTAS_FOLDER_ID,
     listRegistrationEvents: async agendamento => {
         const id = String(agendamento?.id || '').trim();
-        const calendarId = agendamento?.calendarId
+        if (!id) return [];
+        const primaryCalendarId = agendamento?.calendarId
             || CALENDAR_IDS[(agendamento?.local || 'teatro').toLowerCase()]
             || CALENDAR_IDS.teatro;
-        if (!id) return [];
+        const calendarIds = [...new Set([primaryCalendarId, ...Object.values(CALENDAR_IDS)].filter(Boolean))];
 
-        const eventos = await listarEventosCalendario(calendarId, [
-            'dac_source=sistema',
-            `dac_inscricao_id=${id}`
-        ]);
-        return eventos.map(evento => ({ ...evento, calendarId }));
+        const encontrados = [];
+        for (const calendarId of calendarIds) {
+            const eventos = await listarEventosCalendario(calendarId, [
+                'dac_source=sistema',
+                `dac_inscricao_id=${id}`
+            ]);
+            if (eventos.length) {
+                encontrados.push(...eventos.map(evento => ({ ...evento, calendarId })));
+            }
+        }
+        if (encontrados.length) return encontrados;
+
+        const etapasEvento = Array.isArray(agendamento?.etapas?.evento)
+            ? agendamento.etapas.evento
+            : agendamento?.etapas?.evento
+                ? [agendamento.etapas.evento]
+                : [];
+        const eventIds = [...new Set(etapasEvento.map(e => String(e?.calendarEventId || '').trim()).filter(Boolean))];
+        for (const eventId of eventIds) {
+            for (const calendarId of calendarIds) {
+                try {
+                    const resp = await calendar.events.get({ auth: googleAuthClient, calendarId, eventId });
+                    if (resp?.data?.id && resp.data.status !== 'cancelled') {
+                        encontrados.push({ ...resp.data, calendarId });
+                        break;
+                    }
+                } catch {}
+            }
+        }
+        return encontrados;
     },
     saveNoteReference: async (id, calendarContactNote) => (
         updateAgendamento(id, { calendarContactNote })

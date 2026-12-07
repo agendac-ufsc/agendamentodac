@@ -251,18 +251,22 @@ function createCalendarContactNoteService({
             ));
             if (existing) continue;
 
-            await drive.permissions.create({
-                auth: authClient,
-                fileId,
-                requestBody: {
-                    type: 'domain',
-                    domain,
-                    role: 'reader',
-                    allowFileDiscovery: false
-                },
-                fields: 'id,type,domain,role',
-                supportsAllDrives: true
-            });
+            try {
+                await drive.permissions.create({
+                    auth: authClient,
+                    fileId,
+                    requestBody: {
+                        type: 'domain',
+                        domain,
+                        role: 'reader',
+                        allowFileDiscovery: false
+                    },
+                    fields: 'id,type,domain,role',
+                    supportsAllDrives: true
+                });
+            } catch (error) {
+                console.warn(`⚠️ [Calendar] Não foi possível compartilhar a nota com o domínio ${domain}: ${getSafeGoogleErrorReason(error)}`);
+            }
         }
     }
 

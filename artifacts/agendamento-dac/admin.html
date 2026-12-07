@@ -2613,20 +2613,35 @@ async function reprocessarNotaTermoAdmin() {
         if (!response.ok || !data.success) throw new Error(data.error || 'Não foi possível reprocessar a nota.');
         const noteSync = data.calendarContactNote;
         p.calendarContactNote = noteSync || p.calendarContactNote;
+        const motivos = {
+            not_configured: 'Pasta do Google Drive não configurada (variável GOOGLE_NOTAS_FOLDER_ID ausente no Vercel).',
+            auth_unavailable: 'Autenticação da conta de serviço do Google indisponível.',
+            event_not_found: 'Evento correspondente não encontrado no Google Calendar.',
+            incomplete_contact: 'Dados de contato incompletos (evento, nome, e-mail ou telefone).',
+            not_applicable: 'Termo ainda não marcado como concluído.',
+            storage_quota_exceeded: 'A conta de serviço do Google não tem cota nessa pasta — use um Drive Compartilhado (Shared Drive).',
+            api_not_enabled: 'Ative a Google Docs API / Google Drive API no Google Cloud Console.',
+            permission_denied: 'Sem permissão na pasta do Drive ou no evento do Calendar para a conta de serviço.'
+        };
         const detail = [noteSync?.failedStep, noteSync?.errorCode ? 'HTTP ' + noteSync.errorCode : '', noteSync?.errorReason].filter(Boolean).join(', ');
         if (noteSync?.status === 'attached') {
             status.style.color = '#15803d';
-            status.textContent = 'Nota de contato anexada ao evento.';
+            status.style.background = '#f0fdf4';
+            status.textContent = 'Nota de contato criada/atualizada e anexada ao evento no Google Calendar.';
         } else if (noteSync?.status === 'attached_metadata_not_saved') {
             status.style.color = '#b45309';
-            status.textContent = 'A nota foi anexada, mas o status interno não foi salvo.';
+            status.style.background = '#fffbeb';
+            status.textContent = 'A nota foi anexada ao evento, mas o status interno não foi salvo.';
         } else {
-            status.style.color = '#b45309';
-            status.textContent = 'Nota pendente: ' + (noteSync?.status || 'sem resultado') + (detail ? ' (' + detail + ')' : '') + '.';
+            status.style.color = '#b91c1c';
+            status.style.background = '#fef2f2';
+            const explicacao = motivos[noteSync?.errorReason] || motivos[noteSync?.status] || '';
+            status.textContent = 'Nota pendente: ' + (explicacao || noteSync?.status || 'sem resultado') + (detail ? ' [' + detail + ']' : '');
         }
         return true;
     } catch (error) {
         status.style.color = '#b91c1c';
+        status.style.background = '#fef2f2';
         status.textContent = error.message || 'Não foi possível reprocessar a nota.';
         return false;
     } finally {
