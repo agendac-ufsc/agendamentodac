@@ -153,12 +153,32 @@ function createCalendarContactNoteService({
     noteWebhookUrl = '',
     noteWebhookSecret = '',
     postNoteWebhook = null,
+    getAllowedReaderEmails = null,
     listRegistrationEvents,
     saveNoteReference,
     now = () => new Date().toISOString()
 }) {
     const getAuthClient = () => (typeof getAuth === 'function' ? getAuth() : auth);
     const webhookUrl = cleanText(noteWebhookUrl);
+
+    async function getFilteredReaderEmails() {
+        if (typeof getAllowedReaderEmails !== 'function') return [];
+        try {
+            const raw = await getAllowedReaderEmails();
+            const list = Array.isArray(raw) ? raw : [];
+            const allowed = new Set();
+            for (const entry of list) {
+                const email = cleanText(entry).toLowerCase();
+                const atIndex = email.lastIndexOf('@');
+                if (atIndex <= 0) continue;
+                const domain = email.slice(atIndex + 1);
+                if (NOTE_DOMAINS.includes(domain)) allowed.add(email);
+            }
+            return [...allowed];
+        } catch {
+            return [];
+        }
+    }
 
     async function findExistingFile(registrationId, authClient) {
         const storedFileId = cleanText(registrationId && registrationId.calendarContactNote?.driveFileId);
@@ -294,6 +314,7 @@ function createCalendarContactNoteService({
     }
 
     async function syncDocumentViaWebhook(registration, title, text) {
+        const readerEmails = await getFilteredReaderEmails();
         const payload = {
             ...(cleanText(noteWebhookSecret) ? { secret: cleanText(noteWebhookSecret) } : {}),
             registrationId: String(registration.id),
@@ -301,7 +322,8 @@ function createCalendarContactNoteService({
             folderId: cleanText(folderId) || null,
             title,
             text,
-            domains: NOTE_DOMAINS
+            domains: NOTE_DOMAINS,
+            readerEmails
         };
         let data;
         if (typeof postNoteWebhook === 'function') {

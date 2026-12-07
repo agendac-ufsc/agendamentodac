@@ -6695,6 +6695,24 @@ const calendarContactNoteService = createCalendarContactNoteService({
     folderId: GOOGLE_NOTAS_FOLDER_ID,
     noteWebhookUrl: GOOGLE_NOTAS_WEBHOOK_URL,
     noteWebhookSecret: GOOGLE_NOTAS_WEBHOOK_SECRET,
+    getAllowedReaderEmails: async () => {
+        const emails = [
+            process.env.ADMIN_EMAIL,
+            process.env.DAC_EMAIL,
+            process.env.SENDER_EMAIL
+        ];
+        if (redis) {
+            try {
+                const avaliadores = parseRedisValue(await redis.get('avaliadores')) || [];
+                if (Array.isArray(avaliadores)) {
+                    avaliadores.forEach(av => {
+                        if (av?.email) emails.push(av.email);
+                    });
+                }
+            } catch {}
+        }
+        return emails;
+    },
     listRegistrationEvents: async agendamento => {
         const id = String(agendamento?.id || '').trim();
         if (!id) return [];

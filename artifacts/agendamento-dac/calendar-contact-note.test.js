@@ -354,6 +354,12 @@ test('cria a nota via webhook do Apps Script e anexa ao evento no Calendar mesmo
         folderId: '',
         noteWebhookUrl: 'https://script.google.com/macros/s/test/exec',
         noteWebhookSecret: 'segredo-123',
+        getAllowedReaderEmails: async () => [
+            'Cristiano.Mariano@grad.ufsc.br',
+            'tatiana.raquel@ufsc.br',
+            'externo@gmail.com',
+            'outro@hotmail.com'
+        ],
         postNoteWebhook: async (url, payload) => {
             webhookCalledWith = { url, payload };
             return {
@@ -372,6 +378,10 @@ test('cria a nota via webhook do Apps Script e anexa ao evento no Calendar mesmo
     assert.equal(result.attached, 1);
     assert.equal(webhookCalledWith.url, 'https://script.google.com/macros/s/test/exec');
     assert.equal(webhookCalledWith.payload.secret, 'segredo-123');
+    assert.deepEqual(webhookCalledWith.payload.readerEmails, [
+        'cristiano.mariano@grad.ufsc.br',
+        'tatiana.raquel@ufsc.br'
+    ]);
     assert.equal(patchedAttachments.length, 1);
     assert.equal(patchedAttachments[0].fileUrl, 'https://docs.google.com/document/d/doc-apps-script-1/edit');
     assert.equal(savedNote.status, 'attached');
