@@ -635,5 +635,58 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     const configPath = path.join(__dirname, '..', '..', 'vercel.json');
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/custom$' && route.dest === '/api/[...path].js'));
 });
+
+test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra inclui texto e avaliação', () => {
+    const runCustomRender = (viewerCanDeleteInscricoes, customCriteria = []) => {
+        const context = {
+            viewerCanDeleteInscricoes,
+            customCriteria,
+            editingCriterionTitleKey: null,
+            savingCriterionTitleKey: null,
+            RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+            RUBRICA_NIVEL_ID_813: '__nivel_avaliacao_813',
+            RUBRICA_NIVEL_ID_814: '__nivel_avaliacao_814',
+            RUBRICA_NIVEL_ID_815: '__nivel_avaliacao_815',
+            RUBRICA_NIVEL_ID_818: '__nivel_avaliacao_818',
+            RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
+            CRITERION_TITLES_DEFAULT: {},
+            criterionTitles: {},
+            currentAvaliacaoScores: { __nivel_avaliacao_custom_1: 2, __nivel_avaliacao_custom_1_texto: 'Observação salva' },
+            escapeHtml: valor => String(valor ?? ''),
+            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;'),
+            renderEtapaAvaliacao: (_scores, key, content) => `<div data-step="${key}">${content}</div>`,
+            renderEvaluationBlock: (_scores, key) => `<div data-eval="${key}">Não atende / Salvar</div>`
+        };
+        const source = [
+            extractFunction('ehCriterioCustomizado'),
+            extractFunction('obterSufixoRubrica'),
+            extractFunction('obterTituloCriterio'),
+            extractFunction('renderAddCriterionBar'),
+            extractFunction('renderCriterionHeader'),
+            extractFunction('renderCustomCriteriaSection')
+        ].join('\n');
+        const helpers = vm.runInNewContext(`${source}\n({ renderAddCriterionBar, renderCustomCriteriaSection })`, context);
+        return {
+            bar: helpers.renderAddCriterionBar(),
+            section: helpers.renderCustomCriteriaSection({ __nivel_avaliacao_custom_1_texto: 'Observação salva' })
+        };
+    };
+
+    const semPermissao = runCustomRender(false, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }]);
+    assert.equal(semPermissao.bar, '');
+    assert.match(semPermissao.section, /Critério Extra/);
+    assert.match(semPermissao.section, /drawer-criterion-notes-input/);
+    assert.match(semPermissao.section, /Observação salva/);
+    assert.match(semPermissao.section, /data-eval="__nivel_avaliacao_custom_1"/);
+    assert.doesNotMatch(semPermissao.section, /drawer-criterion-edit-btn/);
+
+    const comPermissao = runCustomRender(true, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }]);
+    assert.match(comPermissao.bar, /btn-add-criterion/);
+    assert.match(comPermissao.bar, /Adicionar critério/);
+    assert.match(comPermissao.section, /iniciarEdicaoTituloCriterio/);
+    assert.match(comPermissao.section, /removerCriterioCustomizado/);
+});
+
 

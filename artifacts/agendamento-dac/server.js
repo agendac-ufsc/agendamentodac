@@ -6250,6 +6250,129 @@ app.patch('/api/criteria/titles', async (req, res) => {
     }
 });
 
+const RUBRICA_CUSTOM_KEY = 'rubrica_criterios_extras';
+const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
+
+function normalizarCriteriosCustomizados(raw) {
+    const parsed = parseRedisValue(raw);
+    if (!Array.isArray(parsed)) return [];
+    const vistos = new Set();
+    const resultado = [];
+    for (const item of parsed) {
+        const key = String(item?.key || '').trim();
+        const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 500) : '';
+        if (!key.startsWith(RUBRICA_CUSTOM_PREFIX) || !/^[a-zA-Z0-9_]+$/.test(key)) continue;
+        if (!title || vistos.has(key)) continue;
+        vistos.add(key);
+        resultado.push({ key, title });
+    }
+    return resultado;
+}
+
+async function requireAuthorizedCriterionEditor(req, res) {
+    if (!isSameOriginRequest(req)) {
+        res.status(403).json({ success: false, error: 'Origem da solicitação não autorizada.' });
+        return null;
+    }
+    const session = await findEvaluatorSession(req);
+    if (session.status === 'unavailable') {
+        res.status(503).json({ success: false, error: 'Armazenamento de sessões indisponível.' });
+        return null;
+    }
+    if (session.status !== 'authenticated') {
+        res.status(401).json({ success: false, error: 'Sessão de avaliador inválida ou expirada. Entre novamente.' });
+        return null;
+    }
+    if (!canDeleteInscricoes(session.evaluator)) {
+        res.status(403).json({ success: false, error: 'Sem permissão para gerenciar critérios.' });
+        return null;
+    }
+    if (!redis) {
+        res.status(503).json({ success: false, error: 'Armazenamento indisponível.' });
+        return null;
+    }
+    return session.evaluator;
+}
+
+app.get('/api/criteria/custom', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const raw = redis ? await redis.get(RUBRICA_CUSTOM_KEY) : null;
+        res.json(normalizarCriteriosCustomizados(raw));
+    } catch (e) {
+        res.json([]);
+    }
+});
+
+app.post('/api/criteria/custom', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const title = typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim().slice(0, 500)
+        : 'Novo critério';
+    try {
+        const atuais = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
+        const key = `${RUBRICA_CUSTOM_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const novo = { key, title };
+        const atualizados = [...atuais, novo];
+        await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
+        console.info(`[Avaliações] Critério customizado ${key} criado por ${evaluator.email}.`);
+        return res.json({ success: true, criterion: novo, criteria: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao criar critério customizado:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível criar o critério.' });
+    }
+});
+
+app.patch('/api/criteria/custom', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const key = String(req.body?.key || '').trim();
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 500) : '';
+    if (!key.startsWith(RUBRICA_CUSTOM_PREFIX)) {
+        return res.status(400).json({ success: false, error: 'Critério inválido.' });
+    }
+    if (!title) {
+        return res.status(400).json({ success: false, error: 'O título do critério não pode ficar vazio.' });
+    }
+    try {
+        const atuais = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
+        const idx = atuais.findIndex(c => c.key === key);
+        if (idx < 0) {
+            return res.status(404).json({ success: false, error: 'Critério não encontrado.' });
+        }
+        const atualizados = atuais.map((c, i) => (i === idx ? { ...c, title } : c));
+        await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
+        console.info(`[Avaliações] Critério customizado ${key} atualizado por ${evaluator.email}.`);
+        return res.json({ success: true, criteria: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao atualizar critério customizado:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível atualizar o critério.' });
+    }
+});
+
+app.delete('/api/criteria/custom', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const key = String(req.query?.key || req.body?.key || '').trim();
+    if (!key.startsWith(RUBRICA_CUSTOM_PREFIX)) {
+        return res.status(400).json({ success: false, error: 'Critério inválido.' });
+    }
+    try {
+        const atuais = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
+        const atualizados = atuais.filter(c => c.key !== key);
+        await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
+        console.info(`[Avaliações] Critério customizado ${key} removido por ${evaluator.email}.`);
+        return res.json({ success: true, criteria: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao remover critério customizado:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível remover o critério.' });
+    }
+});
+
 async function requireEvaluatorCancellationSession(req, res) {
     if (!isSameOriginRequest(req)) {
         res.status(403).json({ error: 'Origem da solicitação não autorizada.' });
@@ -6353,8 +6476,11 @@ app.post('/api/save-assessment', async (req, res) => {
         const desclassificacao = rubricaNiveis
             ? encontrarCriterioEliminatorioReprovado(scoresAtualizados)
             : null;
+        const customCriterios = rubricaNiveis
+            ? normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY))
+            : [];
         const chavesAvaliacao = rubricaNiveis
-            ? RUBRICA_NIVEL_CHAVES
+            ? [...RUBRICA_NIVEL_CHAVES, ...customCriterios.map(c => c.key)]
             : criteriosAtivos.map(criterio => criterio.id);
         if (finalize === true && !desclassificacao) {
             const niveisValidos = criteriosAtivos.map(criterio => Number(criterio.peso));

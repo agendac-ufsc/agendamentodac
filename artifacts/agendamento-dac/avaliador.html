@@ -105,6 +105,14 @@
         .drawer-criterion-cancel-btn{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.35)}
         .drawer-criterion-cancel-btn:hover{background:rgba(255,255,255,.26)}
         .drawer-criterion-save-btn:disabled,.drawer-criterion-cancel-btn:disabled{opacity:.6;cursor:not-allowed}
+        .drawer-criterion-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+        .drawer-add-criterion-bar{display:flex;justify-content:flex-end;margin-bottom:14px}
+        .btn-add-criterion{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border:1px dashed #2563eb;border-radius:8px;background:#eff6ff;color:#1d4ed8;font-size:13px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s}
+        .btn-add-criterion:hover{background:#dbeafe;border-color:#1d4ed8}
+        .drawer-criterion-notes{margin-bottom:16px}
+        .drawer-criterion-notes-label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:6px}
+        .drawer-criterion-notes-input{width:100%;min-height:76px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:13px;color:#0f172a;background:#fff;resize:vertical;outline:none}
+        .drawer-criterion-notes-input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.15)}
         .drawer-criterion-step{transition:opacity .2s ease,filter .2s ease}
         .drawer-criterion-step.is-locked{opacity:.38;filter:grayscale(.25);pointer-events:none;user-select:none}
         .drawer-criterion-step-lock-note{display:flex;align-items:center;gap:7px;margin:-4px 0 12px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:12px;font-weight:700}
@@ -485,8 +493,19 @@ const CRITERION_TITLES_DEFAULT = {
     [RUBRICA_NIVEL_ID_818]: '8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.'
 };
 let criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
+let customCriteria = [];
 let editingCriterionTitleKey = null;
 let savingCriterionTitleKey = null;
+
+function ehCriterioCustomizado(criterionKey) {
+    return String(criterionKey || '').startsWith(RUBRICA_CUSTOM_PREFIX);
+}
+
+function obterChavesRubricaNiveis() {
+    const extras = Array.isArray(customCriteria) ? customCriteria.map(c => c.key).filter(Boolean) : [];
+    return [...CHAVES_RUBRICA_NIVEIS, ...extras];
+}
 
 function limparSessaoAvaliador() {
     localStorage.removeItem('dac_role');
@@ -575,7 +594,7 @@ async function initApp() {
     document.getElementById('loginOverlay').style.display = 'none';
     document.getElementById('appShell').style.display = 'block';
     document.getElementById('roleBadge').textContent = `Avaliador: ${viewerEmail}`;
-    await Promise.all([loadCriteria(), loadCriterionTitles(), loadConfig()]);
+    await Promise.all([loadCriteria(), loadCriterionTitles(), loadCustomCriteria(), loadConfig()]);
     await loadData();
 }
 
@@ -612,6 +631,16 @@ async function loadCriterionTitles() {
         }
     } catch (e) {
         criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+    }
+}
+
+async function loadCustomCriteria() {
+    try {
+        const r = await fetch('/api/criteria/custom', { cache: 'no-store' });
+        const data = await r.json();
+        customCriteria = Array.isArray(data) ? data : [];
+    } catch (e) {
+        customCriteria = [];
     }
 }
 
@@ -974,7 +1003,8 @@ function alternarAbaAvaliador(aba) {
 }
 function obterChavesAvaliacao() {
     const crit = criterios.length ? criterios : defaultCriterios();
-    return ehRubricaDeNiveis(crit) ? CHAVES_RUBRICA_NIVEIS : crit.map(c => c.id);
+    const chavesNiveis = typeof obterChavesRubricaNiveis === 'function' ? obterChavesRubricaNiveis() : CHAVES_RUBRICA_NIVEIS;
+    return ehRubricaDeNiveis(crit) ? chavesNiveis : crit.map(c => c.id);
 }
 
 function criterioTemNotaValida(scores, chave) {
@@ -1002,6 +1032,9 @@ function criterioBloqueado(criterionKey, scoresSalvos = {}, correcaoReprovacao =
         const eliminatorios = [RUBRICA_NIVEL_ID, RUBRICA_NIVEL_ID_812];
         return !eliminatorios.includes(criterionKey) || Number(scoresSalvos[criterionKey]) !== 0;
     }
+    if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
+        return false;
+    }
     const indice = CHAVES_RUBRICA_NIVEIS.indexOf(criterionKey);
     if (indice <= 0 || criterionKey === RUBRICA_NIVEL_ID_812) return false;
     return CHAVES_RUBRICA_NIVEIS
@@ -1011,7 +1044,8 @@ function criterioBloqueado(criterionKey, scoresSalvos = {}, correcaoReprovacao =
 
 function obterPrimeiroCriterioPendente(scoresSalvos = {}) {
     if (!ehRubricaDeNiveis()) return null;
-    return CHAVES_RUBRICA_NIVEIS.find(chave => !criterioTemNotaValida(scoresSalvos, chave)) || null;
+    const chavesNiveis = typeof obterChavesRubricaNiveis === 'function' ? obterChavesRubricaNiveis() : CHAVES_RUBRICA_NIVEIS;
+    return chavesNiveis.find(chave => !criterioTemNotaValida(scoresSalvos, chave)) || null;
 }
 
 function renderEtapaAvaliacao(existingScores, criterionKey, content, correcaoReprovacao = false) {
@@ -1496,7 +1530,8 @@ async function excluirInscricaoAvaliacao(id, nomeProposta, button) {
 function calcularPontuacaoObtida(scores = {}) {
     const crit = criterios.length ? criterios : defaultCriterios();
     if (ehRubricaDeNiveis(crit)) {
-        return CHAVES_RUBRICA_NIVEIS.reduce((total, chave) => {
+        const chaves = typeof obterChavesRubricaNiveis === 'function' ? obterChavesRubricaNiveis() : CHAVES_RUBRICA_NIVEIS;
+        return chaves.reduce((total, chave) => {
             const nota = Number(scores?.[chave]);
             return total + (Number.isFinite(nota) ? nota : 0);
         }, 0);
@@ -1522,8 +1557,9 @@ function ehRubricaDeNiveis(lista = criterios) {
 function calcularPontuacaoMaxima() {
     const crit = criterios.length ? criterios : defaultCriterios();
     if (ehRubricaDeNiveis(crit)) {
+        const chaves = typeof obterChavesRubricaNiveis === 'function' ? obterChavesRubricaNiveis() : CHAVES_RUBRICA_NIVEIS;
         const maximoPorCriterio = Math.max(...crit.map(c => Number(c.peso)));
-        return CHAVES_RUBRICA_NIVEIS.length * maximoPorCriterio;
+        return chaves.length * maximoPorCriterio;
     }
     return crit.reduce((total, criterio) => {
         const peso = Number(criterio?.peso);
@@ -2056,6 +2092,8 @@ function renderDrawerContent(item, existingScores = {}) {
                 : `<button type="button" class="btn-rubric-save" onclick="tentarSalvarDesclassificacao('${escapeAttr(desclassificacaoAtual.scoreKey)}')">Tentar salvar reprovação</button>`) : ''}
         </div>` : ''}
         ${mostrarRubricas ? `
+        ${renderAddCriterionBar()}
+        ${renderCustomCriteriaSection(existingScores, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID, `
             ${renderCriterionHeader(RUBRICA_NIVEL_ID)}
             <div class="drawer-section">
@@ -2141,11 +2179,16 @@ function renderCriteriaRows(existingScores = {}, criterionKey = RUBRICA_NIVEL_ID
         const temValorAtual = Number.isFinite(valorAtual) && opcoes.some(c => Number(c.peso) === valorAtual);
         const notaSelecionada = temValorAtual ? valorAtual : (temValorSalvo ? valorSalvo : null);
         const selecionada = notaSelecionada === null ? null : opcoes.find(c => Number(c.peso) === notaSelecionada);
-        const temAlteracao = estado.editando && temValorAtual && (!temValorSalvo || valorAtual !== valorSalvo);
+        const textoKey = `${criterionKey}_texto`;
+        const textoSalvo = String(existingScores?.[textoKey] ?? '');
+        const textoAtual = String(currentAvaliacaoScores?.[textoKey] ?? textoSalvo);
+        const textoAlterado = ehCriterioCustomizado(criterionKey) && textoAtual !== textoSalvo;
+        const temAlteracao = (estado.editando && temValorAtual && (!temValorSalvo || valorAtual !== valorSalvo))
+            || (textoAlterado && notaSelecionada !== null);
         const classeSelecionada = selecionada ? classeRubrica(selecionada.peso) : 'rubric-prompt';
         const titulo = selecionada?.nome || 'Clique aqui para avaliar';
         const dica = selecionada
-            ? (temAlteracao ? 'Nível alterado — clique em Salvar neste critério' : (temValorSalvo ? 'Avaliação salva — altere se necessário' : 'Escolha um nível e salve este critério'))
+            ? (temAlteracao ? 'Alteração pendente — clique em Salvar neste critério' : (temValorSalvo ? 'Avaliação salva — altere se necessário' : 'Escolha um nível e salve este critério'))
             : 'Clique para abrir as três opções';
         const acao = temAlteracao
             ? `<button type="button" class="btn-rubric-save" onclick="salvarAvaliacao('${escapeAttr(criterionKey)}')"><i class="fas fa-save"></i> Salvar</button>`
@@ -2211,6 +2254,7 @@ function obterSufixoRubrica(criterionKey) {
     if (criterionKey === RUBRICA_NIVEL_ID_814) return '814';
     if (criterionKey === RUBRICA_NIVEL_ID_815) return '815';
     if (criterionKey === RUBRICA_NIVEL_ID_818) return '818';
+    if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) return String(criterionKey);
     return '811';
 }
 
@@ -2231,12 +2275,48 @@ function resetarEstadosRubrica() {
 }
 
 function obterTituloCriterio(criterionKey) {
+    if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
+        const encontrado = (Array.isArray(customCriteria) ? customCriteria : []).find(c => c.key === criterionKey);
+        return encontrado?.title || 'Novo critério';
+    }
     return criterionTitles?.[criterionKey] || CRITERION_TITLES_DEFAULT?.[criterionKey] || '';
+}
+
+function renderAddCriterionBar() {
+    if (viewerCanDeleteInscricoes !== true) return '';
+    return `<div class="drawer-add-criterion-bar">
+        <button type="button" class="btn-add-criterion" onclick="adicionarCriterioCustomizado()">
+            <i class="fas fa-plus"></i> Adicionar critério
+        </button>
+    </div>`;
+}
+
+function setCriterionTexto(criterionKey, value) {
+    currentAvaliacaoScores[`${criterionKey}_texto`] = String(value ?? '');
+}
+
+function renderCustomCriteriaSection(existingScores = {}, correcaoReprovacao = false) {
+    if (!Array.isArray(customCriteria) || !customCriteria.length) return '';
+    return customCriteria.map(criterio => {
+        const key = criterio.key;
+        const sufixo = obterSufixoRubrica(key);
+        const textoSalvo = String(existingScores?.[`${key}_texto`] ?? '');
+        const textoAtual = String(currentAvaliacaoScores?.[`${key}_texto`] ?? textoSalvo);
+        return renderEtapaAvaliacao(existingScores, key, `
+            ${renderCriterionHeader(key)}
+            <div class="drawer-criterion-notes">
+                <label class="drawer-criterion-notes-label" for="criterionNotes-${escapeAttr(sufixo)}">Observações / texto do critério</label>
+                <textarea class="drawer-criterion-notes-input" id="criterionNotes-${escapeAttr(sufixo)}" placeholder="Digite aqui o texto ou observação deste critério..." oninput="setCriterionTexto('${escapeAttr(key)}', this.value)">${escapeHtml(textoAtual)}</textarea>
+            </div>
+            ${renderEvaluationBlock(existingScores, key)}
+        `, correcaoReprovacao);
+    }).join('');
 }
 
 function renderCriterionHeader(criterionKey) {
     const titulo = obterTituloCriterio(criterionKey);
     const podeEditar = viewerCanDeleteInscricoes === true;
+    const ehCustom = typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey);
     const sufixo = obterSufixoRubrica(criterionKey);
     if (podeEditar && editingCriterionTitleKey === criterionKey) {
         const salvando = savingCriterionTitleKey === criterionKey;
@@ -2256,8 +2336,87 @@ function renderCriterionHeader(criterionKey) {
     }
     return `<div class="drawer-criterion">
         <div class="drawer-criterion-title">${escapeHtml(titulo)}</div>
-        ${podeEditar ? `<button type="button" class="drawer-criterion-edit-btn" onclick="iniciarEdicaoTituloCriterio('${escapeAttr(criterionKey)}')" title="Editar título do critério" aria-label="Editar título do critério"><i class="fas fa-pen"></i></button>` : ''}
+        ${podeEditar ? `<div class="drawer-criterion-actions">
+            <button type="button" class="drawer-criterion-edit-btn" onclick="iniciarEdicaoTituloCriterio('${escapeAttr(criterionKey)}')" title="Editar título do critério" aria-label="Editar título do critério"><i class="fas fa-pen"></i></button>
+            ${ehCustom ? `<button type="button" class="drawer-criterion-edit-btn" onclick="removerCriterioCustomizado('${escapeAttr(criterionKey)}')" title="Remover critério" aria-label="Remover critério"><i class="fas fa-trash"></i></button>` : ''}
+        </div>` : ''}
     </div>`;
+}
+
+async function adicionarCriterioCustomizado() {
+    if (viewerCanDeleteInscricoes !== true || savingCriterionTitleKey) return;
+    try {
+        const response = await fetch('/api/criteria/custom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: 'Novo critério' })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+            limparSessaoAvaliador();
+            location.reload();
+            return;
+        }
+        if (response.status === 403) {
+            viewerCanDeleteInscricoes = false;
+            renderAvaliacaoList();
+            alert(data.error || 'Sem permissão para adicionar critérios.');
+            return;
+        }
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || 'Não foi possível adicionar o critério.');
+        }
+        customCriteria = Array.isArray(data.criteria) ? data.criteria : [...customCriteria, data.criterion].filter(Boolean);
+        if (data.criterion?.key) {
+            editingCriterionTitleKey = data.criterion.key;
+            obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
+        }
+        renderAvaliacaoList();
+        if (data.criterion?.key) {
+            const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(data.criterion.key)}`);
+            if (input) {
+                input.focus();
+                input.select();
+            }
+        }
+    } catch (error) {
+        alert(error.message || 'Erro ao adicionar critério.');
+    }
+}
+
+async function removerCriterioCustomizado(criterionKey) {
+    if (viewerCanDeleteInscricoes !== true || !ehCriterioCustomizado(criterionKey)) return;
+    const confirmado = await showAvaliadorDialog('Deseja remover este critério adicional?', {
+        title: 'Remover critério',
+        confirmLabel: 'Remover',
+        danger: true
+    });
+    if (!confirmado) return;
+    try {
+        const response = await fetch(`/api/criteria/custom?key=${encodeURIComponent(criterionKey)}`, {
+            method: 'DELETE'
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+            limparSessaoAvaliador();
+            location.reload();
+            return;
+        }
+        if (response.status === 403) {
+            viewerCanDeleteInscricoes = false;
+            renderAvaliacaoList();
+            alert(data.error || 'Sem permissão para remover critérios.');
+            return;
+        }
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || 'Não foi possível remover o critério.');
+        }
+        customCriteria = Array.isArray(data.criteria) ? data.criteria : customCriteria.filter(c => c.key !== criterionKey);
+        if (editingCriterionTitleKey === criterionKey) editingCriterionTitleKey = null;
+        renderAvaliacaoList();
+    } catch (error) {
+        alert(error.message || 'Erro ao remover critério.');
+    }
 }
 
 function iniciarEdicaoTituloCriterio(criterionKey) {
@@ -2300,7 +2459,8 @@ async function salvarTituloCriterio(criterionKey) {
     savingCriterionTitleKey = criterionKey;
     renderAvaliacaoList();
     try {
-        const response = await fetch('/api/criteria/titles', {
+        const endpoint = ehCriterioCustomizado(criterionKey) ? '/api/criteria/custom' : '/api/criteria/titles';
+        const response = await fetch(endpoint, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ key: criterionKey, title: novoTitulo })
@@ -2322,7 +2482,13 @@ async function salvarTituloCriterio(criterionKey) {
         if (!response.ok || !data.success) {
             throw new Error(data.error || 'Não foi possível salvar o título do critério.');
         }
-        if (data.titles && typeof data.titles === 'object') {
+        if (ehCriterioCustomizado(criterionKey)) {
+            if (Array.isArray(data.criteria)) {
+                customCriteria = data.criteria;
+            } else {
+                customCriteria = customCriteria.map(c => (c.key === criterionKey ? { ...c, title: novoTitulo } : c));
+            }
+        } else if (data.titles && typeof data.titles === 'object') {
             criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data.titles };
         } else {
             criterionTitles[criterionKey] = novoTitulo;
@@ -2531,8 +2697,12 @@ async function salvarAvaliacao(criterionKey = null) {
         if (currentAvaliacaoScores[labelKey] !== undefined) {
             scoresParaSalvar[labelKey] = currentAvaliacaoScores[labelKey];
         }
+        const textoKey = `${criterionKey}_texto`;
+        if (currentAvaliacaoScores[textoKey] !== undefined) {
+            scoresParaSalvar[textoKey] = currentAvaliacaoScores[textoKey];
+        }
     } else {
-        const chaves = ehRubricaDeNiveis(crit) ? CHAVES_RUBRICA_NIVEIS : crit.map(c => c.id);
+        const chaves = ehRubricaDeNiveis(crit) ? obterChavesRubricaNiveis() : crit.map(c => c.id);
         const faltando = chaves.filter(chave => !criterioTemNotaValida(currentAvaliacaoScores, chave));
         if (faltando.length > 0) {
             await showAvaliadorDialog(
