@@ -56,6 +56,10 @@
       "dest": "/api/[...path].js"
     },
     {
+      "src": "^/api/criteria/order$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/admin/inscricoes/[^/]+$",
       "dest": "/api/admin-documents.js"
     },

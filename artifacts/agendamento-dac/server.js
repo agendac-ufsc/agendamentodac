@@ -6373,6 +6373,56 @@ app.delete('/api/criteria/custom', async (req, res) => {
     }
 });
 
+const RUBRICA_ORDEM_KEY = 'rubrica_criterios_ordem';
+
+function normalizarOrdemCriterios(raw, customCriterios = []) {
+    const parsed = parseRedisValue(raw);
+    const validas = new Set([
+        ...RUBRICA_NIVEL_CHAVES,
+        ...(Array.isArray(customCriterios) ? customCriterios.map(c => c.key) : [])
+    ]);
+    if (!Array.isArray(parsed)) return [];
+    const vistos = new Set();
+    const resultado = [];
+    for (const item of parsed) {
+        const key = String(item || '').trim();
+        if (!key || !validas.has(key) || vistos.has(key)) continue;
+        vistos.add(key);
+        resultado.push(key);
+    }
+    return resultado;
+}
+
+app.get('/api/criteria/order', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const custom = redis ? normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY)) : [];
+        const raw = redis ? await redis.get(RUBRICA_ORDEM_KEY) : null;
+        res.json(normalizarOrdemCriterios(raw, custom));
+    } catch (e) {
+        res.json([]);
+    }
+});
+
+app.put('/api/criteria/order', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    if (!Array.isArray(req.body?.order)) {
+        return res.status(400).json({ success: false, error: 'Ordem de critérios inválida.' });
+    }
+    try {
+        const custom = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
+        const ordem = normalizarOrdemCriterios(req.body.order, custom);
+        await redis.set(RUBRICA_ORDEM_KEY, ordem);
+        console.info(`[Avaliações] Ordem dos critérios atualizada por ${evaluator.email}.`);
+        return res.json({ success: true, order: ordem });
+    } catch (e) {
+        console.error('❌ Erro ao salvar ordem dos critérios:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível salvar a ordem dos critérios.' });
+    }
+});
+
 async function requireEvaluatorCancellationSession(req, res) {
     if (!isSameOriginRequest(req)) {
         res.status(403).json({ error: 'Origem da solicitação não autorizada.' });

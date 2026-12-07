@@ -636,6 +636,7 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/custom$' && route.dest === '/api/[...path].js'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/order$' && route.dest === '/api/[...path].js'));
 });
 
 test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra inclui texto e avaliação', () => {
@@ -665,6 +666,7 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             extractFunction('obterTituloCriterio'),
             extractFunction('renderAddCriterionBar'),
             extractFunction('renderCriterionHeader'),
+            extractFunction('renderCustomCriterionItem'),
             extractFunction('renderCustomCriteriaSection')
         ].join('\n');
         const helpers = vm.runInNewContext(`${source}\n({ renderAddCriterionBar, renderCustomCriteriaSection })`, context);
@@ -681,12 +683,16 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
     assert.match(semPermissao.section, /Observação salva/);
     assert.match(semPermissao.section, /data-eval="__nivel_avaliacao_custom_1"/);
     assert.doesNotMatch(semPermissao.section, /drawer-criterion-edit-btn/);
+    assert.doesNotMatch(semPermissao.section, /draggable="true"/);
 
     const comPermissao = runCustomRender(true, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }]);
     assert.match(comPermissao.bar, /btn-add-criterion/);
     assert.match(comPermissao.bar, /Adicionar critério/);
     assert.match(comPermissao.section, /iniciarEdicaoTituloCriterio/);
     assert.match(comPermissao.section, /removerCriterioCustomizado/);
+    assert.match(comPermissao.section, /draggable="true"/);
+    assert.match(comPermissao.section, /fa-grip-vertical/);
 });
+
 
 
