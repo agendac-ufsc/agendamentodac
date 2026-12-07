@@ -354,6 +354,7 @@
                     <option value="avaliado">Já avaliei</option>
                 </select>
             </div>
+            <div id="criterionBuilderToolbar" class="criterion-builder-toolbar" hidden></div>
             <div id="avaliadorSelectionToolbar" class="selection-toolbar" hidden>
                 <span><strong id="avaliadorSelectedCount">0</strong> inscrição(ões) selecionada(s)</span>
                 <div class="selection-toolbar-actions">
@@ -934,6 +935,7 @@ async function cancelarInscricoesSelecionadasAvaliador() {
     }
 }
 function renderAvaliacaoList() {
+    if (typeof renderCriterionBuilderToolbar === 'function') renderCriterionBuilderToolbar();
     const q = (document.getElementById('searchAvalia').value||'').toLowerCase();
     const filterLocal = document.getElementById('filterLocalAv').value;
     const filterStatus = document.getElementById('filterStatusAv').value;
@@ -2144,7 +2146,6 @@ function renderDrawerContent(item, existingScores = {}) {
                 : `<button type="button" class="btn-rubric-save" onclick="tentarSalvarDesclassificacao('${escapeAttr(desclassificacaoAtual.scoreKey)}')">Tentar salvar reprovação</button>`) : ''}
         </div>` : ''}
         ${mostrarRubricas ? `
-        ${renderAddCriterionBar()}
         ${obterOrdemCriterios().map(key => {
             if (ehCriterioCustomizado(key)) {
                 return renderCustomCriterionItem(key, existingScores, correcaoReprovacao);
