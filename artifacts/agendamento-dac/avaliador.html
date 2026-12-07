@@ -90,8 +90,21 @@
         .drawer-section{margin-bottom:22px}
         .drawer-section:last-child{margin-bottom:0}
         .drawer-section h4{font-size:14px;font-weight:700;color:#1d4ed8;border-bottom:2px solid #dbeafe;padding-bottom:6px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
-        .drawer-criterion{background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:9px;padding:14px 16px;margin-bottom:22px;box-shadow:0 4px 12px rgba(37,99,235,.16)}
-        .drawer-criterion-title{color:#fff;font-size:14px;font-weight:700;line-height:1.45;letter-spacing:.01em}
+        .drawer-criterion{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:9px;padding:14px 16px;margin-bottom:22px;box-shadow:0 4px 12px rgba(37,99,235,.16)}
+        .drawer-criterion-title{color:#fff;font-size:14px;font-weight:700;line-height:1.45;letter-spacing:.01em;flex:1;min-width:0}
+        .drawer-criterion-edit-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex-shrink:0;border:1px solid rgba(255,255,255,.32);border-radius:7px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;font-size:13px;transition:background .15s,border-color .15s,transform .1s}
+        .drawer-criterion-edit-btn:hover{background:rgba(255,255,255,.26);border-color:rgba(255,255,255,.6)}
+        .drawer-criterion-edit-btn:active{transform:scale(.96)}
+        .drawer-criterion-edit-form{display:flex;align-items:center;gap:8px;width:100%;flex-wrap:wrap}
+        .drawer-criterion-input{flex:1;min-width:220px;padding:8px 10px;border:1px solid rgba(255,255,255,.65);border-radius:6px;background:#fff;color:#0f172a;font-size:13px;font-weight:600;font-family:inherit;outline:none}
+        .drawer-criterion-input:focus{box-shadow:0 0 0 2px rgba(191,219,254,.9)}
+        .drawer-criterion-edit-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+        .drawer-criterion-save-btn,.drawer-criterion-cancel-btn{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid transparent;transition:opacity .15s,background .15s}
+        .drawer-criterion-save-btn{background:#fff;color:#1e3a8a}
+        .drawer-criterion-save-btn:hover{background:#eff6ff}
+        .drawer-criterion-cancel-btn{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.35)}
+        .drawer-criterion-cancel-btn:hover{background:rgba(255,255,255,.26)}
+        .drawer-criterion-save-btn:disabled,.drawer-criterion-cancel-btn:disabled{opacity:.6;cursor:not-allowed}
         .drawer-criterion-step{transition:opacity .2s ease,filter .2s ease}
         .drawer-criterion-step.is-locked{opacity:.38;filter:grayscale(.25);pointer-events:none;user-select:none}
         .drawer-criterion-step-lock-note{display:flex;align-items:center;gap:7px;margin:-4px 0 12px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:12px;font-weight:700}
@@ -463,6 +476,17 @@ const DOCUMENTOS_ITEM_813 = [
     'formsDocumento'
 ];
 const rubricaEstados = {};
+const CRITERION_TITLES_DEFAULT = {
+    [RUBRICA_NIVEL_ID]: '8.1.1 Caráter artístico-cultural da proposta conforme descrito no item 5.5 deste edital.',
+    [RUBRICA_NIVEL_ID_812]: '8.1.2 Viabilidade técnica e adequação da proposta ao espaço público requerido.',
+    [RUBRICA_NIVEL_ID_813]: '8.1.3. Experiência do proponente no desenvolvimento de ações relacionadas ao projeto inscrito.',
+    [RUBRICA_NIVEL_ID_814]: '8.1.4. Relevância cultural e impacto social.',
+    [RUBRICA_NIVEL_ID_815]: '8.1.5. Gratuidade.',
+    [RUBRICA_NIVEL_ID_818]: '8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.'
+};
+let criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+let editingCriterionTitleKey = null;
+let savingCriterionTitleKey = null;
 
 function limparSessaoAvaliador() {
     localStorage.removeItem('dac_role');
@@ -472,6 +496,8 @@ function limparSessaoAvaliador() {
     viewerEmail = '';
     viewerNome = '';
     viewerCanDeleteInscricoes = false;
+    editingCriterionTitleKey = null;
+    savingCriterionTitleKey = null;
 }
 
 // Restaurar a sessão consultando o servidor; o navegador não decide a permissão.
@@ -549,7 +575,7 @@ async function initApp() {
     document.getElementById('loginOverlay').style.display = 'none';
     document.getElementById('appShell').style.display = 'block';
     document.getElementById('roleBadge').textContent = `Avaliador: ${viewerEmail}`;
-    await Promise.all([loadCriteria(), loadConfig()]);
+    await Promise.all([loadCriteria(), loadCriterionTitles(), loadConfig()]);
     await loadData();
 }
 
@@ -575,6 +601,18 @@ async function loadCriteria() {
         const data = await r.json();
         criterios = Array.isArray(data) ? data : [];
     } catch(e) { criterios = []; }
+}
+
+async function loadCriterionTitles() {
+    try {
+        const r = await fetch('/api/criteria/titles', { cache: 'no-store' });
+        const data = await r.json();
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+            criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data };
+        }
+    } catch (e) {
+        criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+    }
 }
 
 async function loadData() {
@@ -2019,9 +2057,7 @@ function renderDrawerContent(item, existingScores = {}) {
         </div>` : ''}
         ${mostrarRubricas ? `
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.1 Caráter artístico-cultural da proposta conforme descrito no item 5.5 deste edital.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID)}
             <div class="drawer-section">
                 <div class="drawer-grid">
                     ${dadosDestaque.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
@@ -2030,9 +2066,7 @@ function renderDrawerContent(item, existingScores = {}) {
             ${renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID)}
         `, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_812, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.2 Viabilidade técnica e adequação da proposta ao espaço público requerido.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID_812)}
             <div class="drawer-section">
                 <div class="drawer-grid">
                     ${dadosViabilidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
@@ -2041,16 +2075,12 @@ function renderDrawerContent(item, existingScores = {}) {
             ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_812) : ''}
         `, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_813, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.3. Experiência do proponente no desenvolvimento de ações relacionadas ao projeto inscrito.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID_813)}
             ${documentosItem813 ? `<div class="drawer-section">${documentosItem813}</div>` : ''}
             ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_813) : ''}
         `, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_814, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.4. Relevância cultural e impacto social.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID_814)}
             <div class="drawer-section">
                 <div class="drawer-grid">
                     ${dadosRelevancia.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
@@ -2059,9 +2089,7 @@ function renderDrawerContent(item, existingScores = {}) {
             ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_814) : ''}
         `, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_815, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.5. Gratuidade.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID_815)}
             <div class="drawer-section">
                 <div class="drawer-grid">
                     ${dadosGratuidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
@@ -2070,9 +2098,7 @@ function renderDrawerContent(item, existingScores = {}) {
             ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_815) : ''}
         `, correcaoReprovacao)}
         ${renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_818, `
-            <div class="drawer-criterion">
-                <div class="drawer-criterion-title">8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.</div>
-            </div>
+            ${renderCriterionHeader(RUBRICA_NIVEL_ID_818)}
             <div class="drawer-section">
                 <div class="drawer-grid">
                     ${dadosAcessibilidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
@@ -2200,6 +2226,114 @@ function resetarEstadosRubrica() {
         rubricaEstados[key].opcoesAbertas = false;
         rubricaEstados[key].editando = false;
     });
+    editingCriterionTitleKey = null;
+    savingCriterionTitleKey = null;
+}
+
+function obterTituloCriterio(criterionKey) {
+    return criterionTitles?.[criterionKey] || CRITERION_TITLES_DEFAULT?.[criterionKey] || '';
+}
+
+function renderCriterionHeader(criterionKey) {
+    const titulo = obterTituloCriterio(criterionKey);
+    const podeEditar = viewerCanDeleteInscricoes === true;
+    const sufixo = obterSufixoRubrica(criterionKey);
+    if (podeEditar && editingCriterionTitleKey === criterionKey) {
+        const salvando = savingCriterionTitleKey === criterionKey;
+        return `<div class="drawer-criterion">
+            <div class="drawer-criterion-edit-form">
+                <input type="text" class="drawer-criterion-input" id="criterionTitleInput-${sufixo}" value="${escapeAttr(titulo)}" maxlength="500" aria-label="Título do critério" onkeydown="handleCriterionTitleKeydown(event, '${escapeAttr(criterionKey)}')" ${salvando ? 'disabled' : ''}>
+                <div class="drawer-criterion-edit-actions">
+                    <button type="button" class="drawer-criterion-save-btn" onclick="salvarTituloCriterio('${escapeAttr(criterionKey)}')" ${salvando ? 'disabled' : ''}>
+                        <i class="fas ${salvando ? 'fa-spinner fa-spin' : 'fa-check'}"></i> ${salvando ? 'Salvando...' : 'Salvar'}
+                    </button>
+                    <button type="button" class="drawer-criterion-cancel-btn" onclick="cancelarEdicaoTituloCriterio()" ${salvando ? 'disabled' : ''}>
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    }
+    return `<div class="drawer-criterion">
+        <div class="drawer-criterion-title">${escapeHtml(titulo)}</div>
+        ${podeEditar ? `<button type="button" class="drawer-criterion-edit-btn" onclick="iniciarEdicaoTituloCriterio('${escapeAttr(criterionKey)}')" title="Editar título do critério" aria-label="Editar título do critério"><i class="fas fa-pen"></i></button>` : ''}
+    </div>`;
+}
+
+function iniciarEdicaoTituloCriterio(criterionKey) {
+    if (viewerCanDeleteInscricoes !== true) return;
+    editingCriterionTitleKey = criterionKey;
+    renderAvaliacaoList();
+    const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
+    if (input) {
+        input.focus();
+        const len = input.value.length;
+        input.setSelectionRange(len, len);
+    }
+}
+
+function cancelarEdicaoTituloCriterio() {
+    if (savingCriterionTitleKey) return;
+    editingCriterionTitleKey = null;
+    renderAvaliacaoList();
+}
+
+function handleCriterionTitleKeydown(event, criterionKey) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        salvarTituloCriterio(criterionKey);
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelarEdicaoTituloCriterio();
+    }
+}
+
+async function salvarTituloCriterio(criterionKey) {
+    if (viewerCanDeleteInscricoes !== true || savingCriterionTitleKey) return;
+    const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
+    const novoTitulo = String(input?.value || '').trim();
+    if (!novoTitulo) {
+        alert('O título do critério não pode ficar vazio.');
+        input?.focus();
+        return;
+    }
+    savingCriterionTitleKey = criterionKey;
+    renderAvaliacaoList();
+    try {
+        const response = await fetch('/api/criteria/titles', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: criterionKey, title: novoTitulo })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+            limparSessaoAvaliador();
+            location.reload();
+            return;
+        }
+        if (response.status === 403) {
+            viewerCanDeleteInscricoes = false;
+            editingCriterionTitleKey = null;
+            savingCriterionTitleKey = null;
+            renderAvaliacaoList();
+            alert(data.error || 'Sem permissão para editar os títulos dos critérios.');
+            return;
+        }
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || 'Não foi possível salvar o título do critério.');
+        }
+        if (data.titles && typeof data.titles === 'object') {
+            criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data.titles };
+        } else {
+            criterionTitles[criterionKey] = novoTitulo;
+        }
+        editingCriterionTitleKey = null;
+    } catch (error) {
+        alert(error.message || 'Erro ao salvar o título do critério.');
+    } finally {
+        savingCriterionTitleKey = null;
+        renderAvaliacaoList();
+    }
 }
 
 function handleRubricaTrigger(criterionKey = RUBRICA_NIVEL_ID) {

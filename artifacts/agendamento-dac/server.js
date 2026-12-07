@@ -6176,6 +6176,76 @@ app.post('/api/criteria', async (req, res) => {
     }
 });
 
+const RUBRICA_TITULOS_KEY = 'rubrica_titulos';
+const RUBRICA_TITULOS_DEFAULT = {
+    __nivel_avaliacao: '8.1.1 Caráter artístico-cultural da proposta conforme descrito no item 5.5 deste edital.',
+    __nivel_avaliacao_812: '8.1.2 Viabilidade técnica e adequação da proposta ao espaço público requerido.',
+    __nivel_avaliacao_813: '8.1.3. Experiência do proponente no desenvolvimento de ações relacionadas ao projeto inscrito.',
+    __nivel_avaliacao_814: '8.1.4. Relevância cultural e impacto social.',
+    __nivel_avaliacao_815: '8.1.5. Gratuidade.',
+    __nivel_avaliacao_818: '8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.'
+};
+
+function normalizarTitulosCriterios(raw) {
+    const parsed = parseRedisValue(raw);
+    const resultado = { ...RUBRICA_TITULOS_DEFAULT };
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return resultado;
+    for (const chave of RUBRICA_NIVEL_CHAVES) {
+        const valor = typeof parsed[chave] === 'string' ? parsed[chave].trim().slice(0, 500) : '';
+        if (valor) resultado[chave] = valor;
+    }
+    return resultado;
+}
+
+app.get('/api/criteria/titles', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const raw = redis ? await redis.get(RUBRICA_TITULOS_KEY) : null;
+        res.json(normalizarTitulosCriterios(raw));
+    } catch (e) {
+        res.json({ ...RUBRICA_TITULOS_DEFAULT });
+    }
+});
+
+app.patch('/api/criteria/titles', async (req, res) => {
+    if (!isSameOriginRequest(req)) {
+        return res.status(403).json({ success: false, error: 'Origem da solicitação não autorizada.' });
+    }
+    const session = await findEvaluatorSession(req);
+    if (session.status === 'unavailable') {
+        return res.status(503).json({ success: false, error: 'Armazenamento de sessões indisponível.' });
+    }
+    if (session.status !== 'authenticated') {
+        return res.status(401).json({ success: false, error: 'Sessão de avaliador inválida ou expirada. Entre novamente.' });
+    }
+    if (!canDeleteInscricoes(session.evaluator)) {
+        return res.status(403).json({ success: false, error: 'Sem permissão para editar os títulos dos critérios.' });
+    }
+
+    const key = String(req.body?.key || '').trim();
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 500) : '';
+    if (!RUBRICA_NIVEL_CHAVES.includes(key)) {
+        return res.status(400).json({ success: false, error: 'Critério inválido.' });
+    }
+    if (!title) {
+        return res.status(400).json({ success: false, error: 'O título do critério não pode ficar vazio.' });
+    }
+    if (!redis) {
+        return res.status(503).json({ success: false, error: 'Armazenamento indisponível.' });
+    }
+
+    try {
+        const atuais = normalizarTitulosCriterios(await redis.get(RUBRICA_TITULOS_KEY));
+        const atualizados = { ...atuais, [key]: title };
+        await redis.set(RUBRICA_TITULOS_KEY, atualizados);
+        console.info(`[Avaliações] Título do critério ${key} atualizado por ${session.evaluator.email}.`);
+        return res.json({ success: true, titles: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao salvar título do critério:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível salvar o título do critério.' });
+    }
+});
+
 async function requireEvaluatorCancellationSession(req, res) {
     if (!isSameOriginRequest(req)) {
         res.status(403).json({ error: 'Origem da solicitação não autorizada.' });

@@ -589,3 +589,51 @@ test('remove metadados e contagens da prévia e do PDF de resultados', () => {
     assert.doesNotMatch(extractFunction('abrirModalPdfResultados'), /Homologadas:|Desclassificadas:/);
     assert.doesNotMatch(extractFunction('gerarPdfInscricoesHomologadas'), /Homologadas:|Desclassificadas:/);
 });
+
+test('lápis de edição dos títulos dos critérios só aparece com permissão de exclusão ativa', () => {
+    const renderHeader = (viewerCanDeleteInscricoes, editingCriterionTitleKey = null, customTitle = null) => {
+        const context = {
+            viewerCanDeleteInscricoes,
+            editingCriterionTitleKey,
+            savingCriterionTitleKey: null,
+            CRITERION_TITLES_DEFAULT: {
+                __nivel_avaliacao: '8.1.1 Título padrão'
+            },
+            criterionTitles: {
+                __nivel_avaliacao: customTitle || '8.1.1 Título padrão'
+            },
+            obterSufixoRubrica: () => '811',
+            escapeHtml: valor => String(valor ?? ''),
+            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;')
+        };
+        const source = [
+            extractFunction('obterTituloCriterio'),
+            extractFunction('renderCriterionHeader')
+        ].join('\n');
+        const helpers = vm.runInNewContext(`${source}\n({ obterTituloCriterio, renderCriterionHeader })`, context);
+        return helpers.renderCriterionHeader('__nivel_avaliacao');
+    };
+
+    const semPermissao = renderHeader(false);
+    assert.match(semPermissao, /8\.1\.1 Título padrão/);
+    assert.doesNotMatch(semPermissao, /drawer-criterion-edit-btn/);
+
+    const semPermissaoMesmoEditando = renderHeader(false, '__nivel_avaliacao');
+    assert.doesNotMatch(semPermissaoMesmoEditando, /drawer-criterion-input/);
+
+    const comPermissao = renderHeader(true, null, '8.1.1 Título atualizado');
+    assert.match(comPermissao, /8\.1\.1 Título atualizado/);
+    assert.match(comPermissao, /drawer-criterion-edit-btn/);
+
+    const modoEdicao = renderHeader(true, '__nivel_avaliacao', '8.1.1 Título atualizado');
+    assert.match(modoEdicao, /id="criterionTitleInput-811"/);
+    assert.match(modoEdicao, /value="8\.1\.1 Título atualizado"/);
+    assert.match(modoEdicao, /Salvar/);
+});
+
+test('encaminha a API de títulos dos critérios para o servidor do projeto', () => {
+    const configPath = path.join(__dirname, '..', '..', 'vercel.json');
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
+});
+
