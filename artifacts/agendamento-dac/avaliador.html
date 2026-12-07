@@ -126,6 +126,19 @@
         .criterion-builder-item .drawer-criterion{margin-bottom:8px}
         .criterion-builder-preset-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:12px;color:#475569}
         .criterion-builder-preset-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:11px}
+        .criteria-tab-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+        .criteria-tab-header h2{font-size:17px;color:#1e3a8a;margin:0 0 4px}
+        .criteria-tab-header p{font-size:12px;color:#64748b;margin:0}
+        .criteria-tab-list{display:flex;flex-direction:column;gap:12px}
+        .criteria-tab-card{border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#fff}
+        .criteria-tab-card .drawer-criterion{margin-bottom:10px}
+        .criteria-tab-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+        .criteria-tab-order-btns{display:inline-flex;align-items:center;gap:6px}
+        .criteria-move-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1e293b;font-size:12px;font-weight:700;cursor:pointer}
+        .criteria-move-btn:hover:not(:disabled){background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+        .criteria-move-btn:disabled{opacity:.45;cursor:not-allowed}
+        .criteria-access-label{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#334155}
+        .criteria-access-select{padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer}
         .drawer-criterion-step{transition:opacity .2s ease,filter .2s ease}
         .drawer-criterion-step.is-locked{opacity:.38;filter:grayscale(.25);pointer-events:none;user-select:none}
         .drawer-criterion-step-lock-note{display:flex;align-items:center;gap:7px;margin:-4px 0 12px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:12px;font-weight:700}
@@ -335,6 +348,9 @@
             <button type="button" class="panel-tab" id="tabBtnClassificacao" role="tab" aria-selected="false" aria-controls="painelClassificacao" onclick="alternarAbaAvaliador('classificacao')">
                 <i class="fas fa-list-ol"></i> Avaliações <span class="panel-tab-count" id="classificacaoTabCount">0</span>
             </button>
+            <button type="button" class="panel-tab" id="tabBtnCriterios" role="tab" aria-selected="false" aria-controls="painelCriterios" onclick="alternarAbaAvaliador('criterios')" hidden>
+                <i class="fas fa-sliders-h"></i> Critérios
+            </button>
         </div>
 
         <section class="panel-section" id="painelAvaliacoes" role="tabpanel" aria-labelledby="tabBtnAvaliacoes">
@@ -402,6 +418,10 @@
                     </tbody>
                 </table>
             </div>
+        </section>
+
+        <section class="panel-section" id="painelCriterios" role="tabpanel" aria-labelledby="tabBtnCriterios" hidden>
+            <div id="criteriosTabContent"></div>
         </section>
     </div>
 </div>
@@ -510,12 +530,22 @@ let criterionTitles = { ...CRITERION_TITLES_DEFAULT };
 const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
 let customCriteria = [];
 let criterionOrder = [];
+let criterionAccess = {};
 let draggedCriterionKey = null;
 let editingCriterionTitleKey = null;
 let savingCriterionTitleKey = null;
 
 function ehCriterioCustomizado(criterionKey) {
     return String(criterionKey || '').startsWith(RUBRICA_CUSTOM_PREFIX);
+}
+
+function ehCriterioAcessivelDePrimeira(criterionKey) {
+    if (criterionAccess && Object.prototype.hasOwnProperty.call(criterionAccess, criterionKey)) {
+        return criterionAccess[criterionKey] === true;
+    }
+    if (criterionKey === RUBRICA_NIVEL_ID || criterionKey === RUBRICA_NIVEL_ID_812) return true;
+    if (ehCriterioCustomizado(criterionKey)) return true;
+    return false;
 }
 
 function obterOrdemCriterios() {
@@ -633,7 +663,9 @@ async function initApp() {
     document.getElementById('loginOverlay').style.display = 'none';
     document.getElementById('appShell').style.display = 'block';
     document.getElementById('roleBadge').textContent = `Avaliador: ${viewerEmail}`;
-    await Promise.all([loadCriteria(), loadCriterionTitles(), loadCustomCriteria(), loadCriterionOrder(), loadConfig()]);
+    const tabBtnCriterios = document.getElementById('tabBtnCriterios');
+    if (tabBtnCriterios) tabBtnCriterios.hidden = viewerCanDeleteInscricoes !== true;
+    await Promise.all([loadCriteria(), loadCriterionTitles(), loadCustomCriteria(), loadCriterionOrder(), loadCriterionAccess(), loadConfig()]);
     await loadData();
 }
 
@@ -690,6 +722,16 @@ async function loadCriterionOrder() {
         criterionOrder = Array.isArray(data) ? data : [];
     } catch (e) {
         criterionOrder = [];
+    }
+}
+
+async function loadCriterionAccess() {
+    try {
+        const r = await fetch('/api/criteria/access', { cache: 'no-store' });
+        const data = await r.json();
+        criterionAccess = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch (e) {
+        criterionAccess = {};
     }
 }
 
@@ -1030,26 +1072,38 @@ function renderAvaliacaoList() {
     });
     container.innerHTML = html;
     atualizarControlesSelecaoAvaliador();
+    if (typeof renderCriterionBuilderToolbar === 'function') renderCriterionBuilderToolbar();
+    if (typeof renderCriteriosTab === 'function') renderCriteriosTab();
     renderInscricoesCanceladas();
     renderClassificacaoList();
 }
 
 function alternarAbaAvaliador(aba) {
-    const abaAtiva = ['canceladas', 'classificacao'].includes(aba) ? aba : 'avaliacoes';
+    const podeGerenciarCriterios = typeof viewerCanDeleteInscricoes !== 'undefined' && viewerCanDeleteInscricoes === true;
+    const abaAtiva = ['canceladas', 'classificacao'].includes(aba) || (aba === 'criterios' && podeGerenciarCriterios)
+        ? aba
+        : 'avaliacoes';
     avaliadorTabAtiva = abaAtiva;
     const abas = [
         ['avaliacoes', 'painelAvaliacoes', 'tabBtnAvaliacoes'],
         ['canceladas', 'painelCanceladas', 'tabBtnCanceladas'],
-        ['classificacao', 'painelClassificacao', 'tabBtnClassificacao']
+        ['classificacao', 'painelClassificacao', 'tabBtnClassificacao'],
+        ['criterios', 'painelCriterios', 'tabBtnCriterios']
     ];
     abas.forEach(([chave, painelId, botaoId]) => {
         const ativo = abaAtiva === chave;
-        document.getElementById(painelId).hidden = !ativo;
-        document.getElementById(botaoId).classList.toggle('active', ativo);
-        document.getElementById(botaoId).setAttribute('aria-selected', String(ativo));
+        const painel = document.getElementById(painelId);
+        const botao = document.getElementById(botaoId);
+        if (painel) painel.hidden = !ativo;
+        if (botao) {
+            botao.classList.toggle('active', ativo);
+            botao.setAttribute('aria-selected', String(ativo));
+            if (chave === 'criterios') botao.hidden = !podeGerenciarCriterios;
+        }
     });
     if (abaAtiva === 'canceladas') renderInscricoesCanceladas();
     if (abaAtiva === 'classificacao') renderClassificacaoList();
+    if (abaAtiva === 'criterios' && typeof renderCriteriosTab === 'function') renderCriteriosTab();
 }
 function obterChavesAvaliacao() {
     const crit = criterios.length ? criterios : defaultCriterios();
@@ -1081,6 +1135,15 @@ function criterioBloqueado(criterionKey, scoresSalvos = {}, correcaoReprovacao =
     if (correcaoReprovacao) {
         const eliminatorios = [RUBRICA_NIVEL_ID, RUBRICA_NIVEL_ID_812];
         return !eliminatorios.includes(criterionKey) || Number(scoresSalvos[criterionKey]) !== 0;
+    }
+    if (typeof ehCriterioAcessivelDePrimeira === 'function') {
+        if (ehCriterioAcessivelDePrimeira(criterionKey)) return false;
+        const ordem = typeof obterOrdemCriterios === 'function' ? obterOrdemCriterios() : CHAVES_RUBRICA_NIVEIS;
+        const indiceOrdem = ordem.indexOf(criterionKey);
+        if (indiceOrdem <= 0) return false;
+        return ordem
+            .slice(0, indiceOrdem)
+            .some(chave => !criterioTemNotaValida(scoresSalvos, chave));
     }
     if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
         return false;
@@ -2370,31 +2433,105 @@ function renderCriterionBuilderToolbar() {
         return;
     }
     el.hidden = false;
-    const extras = Array.isArray(customCriteria) ? customCriteria : [];
-    const listaHtml = extras.length
-        ? `<div class="criterion-builder-list">
-            ${extras.map(c => `
-                <div class="criterion-builder-item drawer-criterion-step" data-criterion-key="${escapeAttr(c.key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(c.key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(c.key)}')">
-                    ${renderCriterionHeader(c.key)}
-                    <div class="criterion-builder-preset-note">
-                        <span class="criterion-builder-preset-pill"><i class="fas fa-align-left"></i> Campo de texto</span>
-                        <span class="criterion-builder-preset-pill"><i class="fas fa-check-square"></i> Não atende / Atende parcialmente / Atende plenamente</span>
-                        <span class="criterion-builder-preset-pill"><i class="fas fa-save"></i> Salvar</span>
-                        <span>Preset já incluído automaticamente em todas as inscrições. Arraste pela tarja azul dentro de Avaliar para posicionar acima ou abaixo de outros critérios.</span>
-                    </div>
-                </div>
-            `).join('')}
-        </div>`
-        : '';
     el.innerHTML = `
         <div class="criterion-builder-head">
             <button type="button" class="btn-add-criterion" onclick="adicionarCriterioCustomizado()">
                 <i class="fas fa-plus"></i> Adicionar critério
             </button>
-            <span class="criterion-builder-hint">Crie um critério extra com título editável, campo de texto e opções de avaliação.</span>
+            <span class="criterion-builder-hint">Ao adicionar, o novo critério vai para a aba <strong>Critérios</strong> para você editar o título, definir a ordem e a visibilidade.</span>
         </div>
-        ${listaHtml}
     `;
+}
+
+function renderCriteriosTab() {
+    const el = document.getElementById('criteriosTabContent');
+    if (!el) return;
+    if (viewerCanDeleteInscricoes !== true) {
+        el.innerHTML = '';
+        return;
+    }
+    const ordem = obterOrdemCriterios();
+    el.innerHTML = `
+        <div class="criteria-tab-header">
+            <div>
+                <h2>Organização de critérios</h2>
+                <p>Arraste as tarjas azuis (ou use Subir/Descer) para definir a ordem dos critérios e escolha se cada item fica acessível logo de primeira ou após os critérios anteriores.</p>
+            </div>
+            <button type="button" class="btn-add-criterion" onclick="adicionarCriterioCustomizado()">
+                <i class="fas fa-plus"></i> Adicionar critério
+            </button>
+        </div>
+        <div class="criteria-tab-list">
+            ${ordem.map((key, index) => {
+                const imediato = ehCriterioAcessivelDePrimeira(key);
+                const primeiro = index === 0;
+                const ultimo = index === ordem.length - 1;
+                return `<div class="criteria-tab-card drawer-criterion-step" data-criterion-key="${escapeAttr(key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(key)}')">
+                    ${renderCriterionHeader(key)}
+                    <div class="criteria-tab-controls">
+                        <div class="criteria-tab-order-btns">
+                            <button type="button" class="criteria-move-btn" onclick="moverCriterioNaOrdem('${escapeAttr(key)}', -1)" ${primeiro ? 'disabled' : ''} title="Mover para cima">
+                                <i class="fas fa-arrow-up"></i> Subir
+                            </button>
+                            <button type="button" class="criteria-move-btn" onclick="moverCriterioNaOrdem('${escapeAttr(key)}', 1)" ${ultimo ? 'disabled' : ''} title="Mover para baixo">
+                                <i class="fas fa-arrow-down"></i> Descer
+                            </button>
+                        </div>
+                        <label class="criteria-access-label">
+                            <span>Liberação:</span>
+                            <select class="criteria-access-select" onchange="atualizarAcessoCriterio('${escapeAttr(key)}', this.value === 'immediate')">
+                                <option value="immediate"${imediato ? ' selected' : ''}>Acessível logo de primeira</option>
+                                <option value="sequential"${!imediato ? ' selected' : ''}>Após os critérios anteriores</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>`;
+            }).join('')}
+        </div>
+    `;
+}
+
+async function moverCriterioNaOrdem(criterionKey, delta) {
+    if (viewerCanDeleteInscricoes !== true) return;
+    const ordemAtual = obterOrdemCriterios();
+    const idx = ordemAtual.indexOf(criterionKey);
+    const destino = idx + delta;
+    if (idx < 0 || destino < 0 || destino >= ordemAtual.length) return;
+    const novaOrdem = [...ordemAtual];
+    const [movido] = novaOrdem.splice(idx, 1);
+    novaOrdem.splice(destino, 0, movido);
+    criterionOrder = novaOrdem;
+    renderAvaliacaoList();
+    await salvarOrdemCriterios(novaOrdem);
+}
+
+async function atualizarAcessoCriterio(criterionKey, immediate) {
+    if (viewerCanDeleteInscricoes !== true) return;
+    criterionAccess = { ...(criterionAccess || {}), [criterionKey]: Boolean(immediate) };
+    renderAvaliacaoList();
+    try {
+        const response = await fetch('/api/criteria/access', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: criterionKey, immediate: Boolean(immediate) })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+            limparSessaoAvaliador();
+            location.reload();
+            return;
+        }
+        if (response.status === 403) {
+            viewerCanDeleteInscricoes = false;
+            alternarAbaAvaliador('avaliacoes');
+            renderAvaliacaoList();
+            return;
+        }
+        if (response.ok && data.success && data.access && typeof data.access === 'object') {
+            criterionAccess = data.access;
+            renderAvaliacaoList();
+        }
+    } catch (e) {}
 }
 
 function setCriterionTexto(criterionKey, value) {
@@ -2559,6 +2696,7 @@ async function adicionarCriterioCustomizado() {
             editingCriterionTitleKey = data.criterion.key;
             obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
         }
+        alternarAbaAvaliador('criterios');
         renderAvaliacaoList();
         if (data.criterion?.key) {
             const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(data.criterion.key)}`);

@@ -637,6 +637,65 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/custom$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/order$' && route.dest === '/api/[...path].js'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/access$' && route.dest === '/api/[...path].js'));
+});
+
+test('aba Critérios só aparece para avaliador autorizado e exibe apenas títulos, ordem e liberação', () => {
+    assert.match(html, /id="tabBtnCriterios"[^>]*hidden/);
+    assert.match(html, /id="painelCriterios"[^>]*hidden/);
+
+    const runTabRender = (viewerCanDeleteInscricoes) => {
+        const container = { innerHTML: '' };
+        const context = {
+            viewerCanDeleteInscricoes,
+            customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }],
+            criterionOrder: ['__nivel_avaliacao_custom_1', '__nivel_avaliacao', '__nivel_avaliacao_812'],
+            criterionAccess: { __nivel_avaliacao_812: false },
+            editingCriterionTitleKey: null,
+            savingCriterionTitleKey: null,
+            CHAVES_RUBRICA_NIVEIS: ['__nivel_avaliacao', '__nivel_avaliacao_812'],
+            RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+            RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+            RUBRICA_NIVEL_ID_813: '__nivel_avaliacao_813',
+            RUBRICA_NIVEL_ID_814: '__nivel_avaliacao_814',
+            RUBRICA_NIVEL_ID_815: '__nivel_avaliacao_815',
+            RUBRICA_NIVEL_ID_818: '__nivel_avaliacao_818',
+            RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
+            CRITERION_TITLES_DEFAULT: {
+                __nivel_avaliacao: '8.1.1 Título padrão',
+                __nivel_avaliacao_812: '8.1.2 Título padrão'
+            },
+            criterionTitles: {},
+            document: { getElementById: id => (id === 'criteriosTabContent' ? container : null) },
+            escapeHtml: valor => String(valor ?? ''),
+            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;')
+        };
+        const source = [
+            extractFunction('ehCriterioCustomizado'),
+            extractFunction('ehCriterioAcessivelDePrimeira'),
+            extractFunction('obterOrdemCriterios'),
+            extractFunction('obterSufixoRubrica'),
+            extractFunction('obterTituloCriterio'),
+            extractFunction('renderCriterionHeader'),
+            extractFunction('renderCriteriosTab')
+        ].join('\n');
+        const helpers = vm.runInNewContext(`${source}\n({ renderCriteriosTab })`, context);
+        helpers.renderCriteriosTab();
+        return container.innerHTML;
+    };
+
+    assert.equal(runTabRender(false), '');
+
+    const htmlAutorizado = runTabRender(true);
+    assert.match(htmlAutorizado, /Critério Extra/);
+    assert.match(htmlAutorizado, /8\.1\.1 Título padrão/);
+    assert.match(htmlAutorizado, /8\.1\.2 Título padrão/);
+    assert.match(htmlAutorizado, /Subir/);
+    assert.match(htmlAutorizado, /Descer/);
+    assert.match(htmlAutorizado, /Acessível logo de primeira/);
+    assert.match(htmlAutorizado, /Após os critérios anteriores/);
+    assert.doesNotMatch(htmlAutorizado, /drawer-criterion-notes-input/);
+    assert.doesNotMatch(htmlAutorizado, /Clique aqui para avaliar/);
 });
 
 test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra inclui texto e avaliação', () => {

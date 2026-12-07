@@ -6423,6 +6423,61 @@ app.put('/api/criteria/order', async (req, res) => {
     }
 });
 
+const RUBRICA_ACESSO_KEY = 'rubrica_criterios_acesso';
+
+function normalizarAcessoCriterios(raw, customCriterios = []) {
+    const parsed = parseRedisValue(raw);
+    const validas = new Set([
+        ...RUBRICA_NIVEL_CHAVES,
+        ...(Array.isArray(customCriterios) ? customCriterios.map(c => c.key) : [])
+    ]);
+    const resultado = {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return resultado;
+    for (const [key, value] of Object.entries(parsed)) {
+        if (validas.has(key) && typeof value === 'boolean') {
+            resultado[key] = value;
+        }
+    }
+    return resultado;
+}
+
+app.get('/api/criteria/access', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const custom = redis ? normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY)) : [];
+        const raw = redis ? await redis.get(RUBRICA_ACESSO_KEY) : null;
+        res.json(normalizarAcessoCriterios(raw, custom));
+    } catch (e) {
+        res.json({});
+    }
+});
+
+app.put('/api/criteria/access', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const key = String(req.body?.key || '').trim();
+    const immediate = req.body?.immediate;
+    if (!key || typeof immediate !== 'boolean') {
+        return res.status(400).json({ success: false, error: 'Informe o critério e o modo de acesso.' });
+    }
+    try {
+        const custom = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
+        const validas = new Set([...RUBRICA_NIVEL_CHAVES, ...custom.map(c => c.key)]);
+        if (!validas.has(key)) {
+            return res.status(400).json({ success: false, error: 'Critério inválido.' });
+        }
+        const atuais = normalizarAcessoCriterios(await redis.get(RUBRICA_ACESSO_KEY), custom);
+        const atualizados = { ...atuais, [key]: immediate };
+        await redis.set(RUBRICA_ACESSO_KEY, atualizados);
+        console.info(`[Avaliações] Acesso do critério ${key} definido como ${immediate ? 'imediato' : 'sequencial'} por ${evaluator.email}.`);
+        return res.json({ success: true, access: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao salvar acesso do critério:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível salvar a visibilidade do critério.' });
+    }
+});
+
 async function requireEvaluatorCancellationSession(req, res) {
     if (!isSameOriginRequest(req)) {
         res.status(403).json({ error: 'Origem da solicitação não autorizada.' });
