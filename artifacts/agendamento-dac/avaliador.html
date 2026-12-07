@@ -118,6 +118,14 @@
         .drawer-criterion-drag-handle{display:inline-flex;align-items:center;justify-content:center;color:rgba(255,255,255,.78);font-size:14px;flex-shrink:0;padding-right:2px}
         .drawer-criterion-step.is-dragging{opacity:.45}
         .drawer-criterion-step.is-drag-over{outline:2px dashed #2563eb;outline-offset:4px;border-radius:10px}
+        .criterion-builder-toolbar{margin:0 0 14px;padding:12px 14px;border:1px solid #dbeafe;border-radius:10px;background:#f8fafc}
+        .criterion-builder-toolbar[hidden]{display:none}
+        .criterion-builder-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+        .criterion-builder-hint{font-size:12px;color:#64748b}
+        .criterion-builder-list{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+        .criterion-builder-item .drawer-criterion{margin-bottom:8px}
+        .criterion-builder-preset-note{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-size:12px;color:#475569}
+        .criterion-builder-preset-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:11px}
         .drawer-criterion-step{transition:opacity .2s ease,filter .2s ease}
         .drawer-criterion-step.is-locked{opacity:.38;filter:grayscale(.25);pointer-events:none;user-select:none}
         .drawer-criterion-step-lock-note{display:flex;align-items:center;gap:7px;margin:-4px 0 12px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:7px;background:#f1f5f9;color:#64748b;font-size:12px;font-weight:700}
@@ -346,6 +354,7 @@
                     <option value="avaliado">Já avaliei</option>
                 </select>
             </div>
+            <div id="criterionBuilderToolbar" class="criterion-builder-toolbar" hidden></div>
             <div id="avaliadorSelectionToolbar" class="selection-toolbar" hidden>
                 <span><strong id="avaliadorSelectedCount">0</strong> inscrição(ões) selecionada(s)</span>
                 <div class="selection-toolbar-actions">
@@ -926,6 +935,7 @@ async function cancelarInscricoesSelecionadasAvaliador() {
     }
 }
 function renderAvaliacaoList() {
+    if (typeof renderCriterionBuilderToolbar === 'function') renderCriterionBuilderToolbar();
     const q = (document.getElementById('searchAvalia').value||'').toLowerCase();
     const filterLocal = document.getElementById('filterLocalAv').value;
     const filterStatus = document.getElementById('filterStatusAv').value;
@@ -2136,7 +2146,6 @@ function renderDrawerContent(item, existingScores = {}) {
                 : `<button type="button" class="btn-rubric-save" onclick="tentarSalvarDesclassificacao('${escapeAttr(desclassificacaoAtual.scoreKey)}')">Tentar salvar reprovação</button>`) : ''}
         </div>` : ''}
         ${mostrarRubricas ? `
-        ${renderAddCriterionBar()}
         ${obterOrdemCriterios().map(key => {
             if (ehCriterioCustomizado(key)) {
                 return renderCustomCriterionItem(key, existingScores, correcaoReprovacao);
@@ -2350,6 +2359,42 @@ function renderAddCriterionBar() {
             <i class="fas fa-plus"></i> Adicionar critério
         </button>
     </div>`;
+}
+
+function renderCriterionBuilderToolbar() {
+    const el = document.getElementById('criterionBuilderToolbar');
+    if (!el) return;
+    if (viewerCanDeleteInscricoes !== true) {
+        el.hidden = true;
+        el.innerHTML = '';
+        return;
+    }
+    el.hidden = false;
+    const extras = Array.isArray(customCriteria) ? customCriteria : [];
+    const listaHtml = extras.length
+        ? `<div class="criterion-builder-list">
+            ${extras.map(c => `
+                <div class="criterion-builder-item drawer-criterion-step" data-criterion-key="${escapeAttr(c.key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(c.key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(c.key)}')">
+                    ${renderCriterionHeader(c.key)}
+                    <div class="criterion-builder-preset-note">
+                        <span class="criterion-builder-preset-pill"><i class="fas fa-align-left"></i> Campo de texto</span>
+                        <span class="criterion-builder-preset-pill"><i class="fas fa-check-square"></i> Não atende / Atende parcialmente / Atende plenamente</span>
+                        <span class="criterion-builder-preset-pill"><i class="fas fa-save"></i> Salvar</span>
+                        <span>Preset já incluído automaticamente em todas as inscrições. Arraste pela tarja azul dentro de Avaliar para posicionar acima ou abaixo de outros critérios.</span>
+                    </div>
+                </div>
+            `).join('')}
+        </div>`
+        : '';
+    el.innerHTML = `
+        <div class="criterion-builder-head">
+            <button type="button" class="btn-add-criterion" onclick="adicionarCriterioCustomizado()">
+                <i class="fas fa-plus"></i> Adicionar critério
+            </button>
+            <span class="criterion-builder-hint">Crie um critério extra com título editável, campo de texto e opções de avaliação.</span>
+        </div>
+        ${listaHtml}
+    `;
 }
 
 function setCriterionTexto(criterionKey, value) {
