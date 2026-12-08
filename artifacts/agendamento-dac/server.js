@@ -233,8 +233,12 @@ function getEvaluatorCookieOptions(req) {
     return {
         httpOnly: true,
         secure: req.secure || forwardedProto === 'https',
-        sameSite: 'strict',
-        path: '/api'
+        // Lax (e não Strict) e path '/' para a sessão sobreviver ao refresh e
+        // à navegação entre os painéis (/avaliador <-> /admin) no mesmo site.
+        // Com path '/api' e SameSite Strict o cookie nem sempre acompanhava
+        // as requisições depois de recarregar a página no Vercel.
+        sameSite: 'lax',
+        path: '/'
     };
 }
 
@@ -5897,6 +5901,18 @@ app.post('/api/auth/admin', (req, res) => {
 
 app.post('/api/auth/admin/logout', (req, res) => {
     res.clearCookie(ADMIN_SESSION_COOKIE, getEvaluatorCookieOptions(req));
+    res.json({ success: true });
+});
+
+app.get('/api/auth/admin/session', (req, res) => {
+    const password = obterSenhaAdminConfigurada();
+    if (!password) {
+        return res.status(503).json({ error: 'A senha administrativa não está configurada no ambiente de produção.' });
+    }
+    if (!verifyAdminSessionToken(password, getAdminSessionCookie(req))) {
+        res.clearCookie(ADMIN_SESSION_COOKIE, getEvaluatorCookieOptions(req));
+        return res.status(401).json({ error: 'Sessão administrativa inválida ou expirada.' });
+    }
     res.json({ success: true });
 });
 

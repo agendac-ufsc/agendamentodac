@@ -298,15 +298,15 @@
     <div class="login-box">
         <h1>🎭 Painel do Avaliador</h1>
         <p>DAC — UFSC</p>
-        <form id="evaluatorLoginForm" autocomplete="off" onsubmit="event.preventDefault(); doLogin()">
+        <form id="evaluatorLoginForm" autocomplete="on" onsubmit="event.preventDefault(); doLogin()">
             <div class="form-field">
                 <label for="viewerEmail">Seu E-mail</label>
-                <input type="email" id="viewerEmail" name="evaluator_login_email" autocomplete="off" placeholder="avaliador@exemplo.com">
+                <input type="email" id="viewerEmail" name="email" autocomplete="username" placeholder="avaliador@exemplo.com">
             </div>
             <div class="form-field">
                 <label for="viewerPass">Senha</label>
                 <div class="password-wrap">
-                    <input type="password" id="viewerPass" name="evaluator_login_password" autocomplete="new-password" placeholder="••••••••">
+                    <input type="password" id="viewerPass" name="password" autocomplete="current-password" placeholder="••••••••">
                     <button type="button" class="toggle-password" aria-label="Mostrar senha" title="Mostrar senha" onclick="togglePasswordVisibility('viewerPass', this)">
                         <i class="fa-solid fa-eye"></i>
                     </button>
@@ -327,6 +327,7 @@
             <span class="role-badge" id="roleBadge">Avaliador</span>
         </div>
         <div class="topbar-right">
+            <a class="btn-top" href="/admin" target="_blank" rel="noopener" style="background:#7c3aed;color:#fff;text-decoration:none"><i class="fas fa-cog"></i> Painel Administrativo</a>
             <button class="btn-top btn-refresh" onclick="loadData()"><i class="fas fa-sync-alt"></i> Atualizar</button>
             <button class="btn-top btn-logout" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Sair</button>
         </div>
@@ -601,7 +602,12 @@ function limparSessaoAvaliador() {
     fetch('/api/auth/viewer/session', { cache: 'no-store' })
         .then(async response => {
             const data = await response.json().catch(() => ({}));
-            if (!response.ok || !data.success) throw new Error(data.error || 'Sessão inválida.');
+            // Sessão realmente inválida/expirada (401): limpa e mostra o login.
+            if (response.status === 401) { limparSessaoAvaliador(); return; }
+            // Falha transitória (rede, 500...): não apaga a sessão salva, para
+            // um refresh posterior tentar restaurar de novo em vez de obrigar
+            // um novo login.
+            if (!response.ok || !data.success) return;
             viewerEmail = data.email;
             viewerNome = data.nome || data.email;
             viewerCanDeleteInscricoes = data.podeExcluirInscricoes === true;
@@ -610,7 +616,7 @@ function limparSessaoAvaliador() {
             localStorage.setItem('dac_ts', Date.now());
             initApp();
         })
-        .catch(() => limparSessaoAvaliador());
+        .catch(() => { /* falha de rede: mantém a sessão salva para tentar de novo */ });
 })();
 
 function togglePasswordVisibility(inputId, button) {

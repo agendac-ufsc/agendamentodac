@@ -226,12 +226,12 @@
     <div class="login-box">
         <h1>🏛️ DAC — UFSC</h1>
         <p>Painel de Administração</p>
-        <form id="adminLoginForm" onsubmit="event.preventDefault(); doLogin()">
+        <form id="adminLoginForm" autocomplete="on" onsubmit="event.preventDefault(); doLogin()">
             <div id="loginAdmin">
                 <div class="form-field">
                     <label>Senha de Administrador</label>
                     <div class="password-wrap">
-                        <input type="password" id="adminPass" placeholder="••••••••">
+                        <input type="password" id="adminPass" name="admin_password" autocomplete="current-password" placeholder="••••••••">
                         <button type="button" class="toggle-password" aria-label="Mostrar senha" title="Mostrar senha" onclick="togglePasswordVisibility('adminPass', this)">
                             <i class="fa-solid fa-eye"></i>
                         </button>
@@ -4545,17 +4545,43 @@ window.addEventListener('pageshow', () => {
     }
 });
 
-// AUTO-LOGIN (sessão salva)
+// AUTO-LOGIN (sessão salva, validada no servidor)
 // ══════════════════════════════════════════════════
 (function checkSavedSession() {
     const role = localStorage.getItem('dac_role');
     const ts = parseInt(localStorage.getItem('dac_ts') || '0');
     const TTL = 8 * 60 * 60 * 1000; // 8 horas
-    if (role && (Date.now() - ts) < TTL) {
-        userRole = role;
-        if (role === 'viewer') viewerEmail = localStorage.getItem('dac_viewer_email');
-        initApp();
+    if (!role || (Date.now() - ts) >= TTL) return;
+    // Só apaga a sessão salva quando o servidor confirma 401 (sessão
+    // inválida/expirada). Falha transitória não desloga: um refresh
+    // posterior tenta validar de novo.
+    const limparSessaoSalva = () => {
+        localStorage.removeItem('dac_role');
+        localStorage.removeItem('dac_viewer_email');
+        localStorage.removeItem('dac_ts');
+    };
+    if (role === 'viewer') {
+        viewerEmail = localStorage.getItem('dac_viewer_email');
+        fetch('/api/auth/viewer/session', { cache: 'no-store' })
+            .then(async response => {
+                if (response.status === 401) { limparSessaoSalva(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.success) return;
+                userRole = role;
+                viewerEmail = data.email;
+                initApp();
+            })
+            .catch(() => {});
+        return;
     }
+    fetch('/api/auth/admin/session', { cache: 'no-store' })
+        .then(async response => {
+            if (response.status === 401) { limparSessaoSalva(); return; }
+            if (!response.ok) return;
+            userRole = role;
+            initApp();
+        })
+        .catch(() => {});
 })();
 
 // Carregar configs quando aba de config for aberta
