@@ -643,6 +643,7 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
 test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ordem e exclusão; ao editar, permite editar o texto do critério', () => {
     assert.match(html, /id="tabBtnCriterios"[^>]*hidden/);
     assert.match(html, /id="painelCriterios"[^>]*hidden/);
+    assert.match(html, /select\.drawer-criterion-notes-input\{min-height:0;height:38px/);
 
     const runTabRender = (viewerCanDeleteInscricoes, overrides = {}) => {
         const container = { innerHTML: '' };
@@ -655,12 +656,12 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             editingCriterionTexto: '',
             editingCriterionBloco: '',
             BLOCOS_DADOS_CRITERIO: [
-                { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
-                { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
-                { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
-                { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
-                { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
-                { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+                { id: 'destaque', titulo: 'Área/segmento e finalidade' },
+                { id: 'viabilidade', titulo: 'Local e sinopse' },
+                { id: 'documentos', titulo: 'Documentos e uploads' },
+                { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
+                { id: 'gratuidade', titulo: 'Gratuidade do evento' },
+                { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
             ],
             savingCriterionTitleKey: null,
             CHAVES_RUBRICA_NIVEIS: ['__nivel_avaliacao', '__nivel_avaliacao_812'],
@@ -721,7 +722,8 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     const htmlComBloco = runTabRender(true, {
         customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', bloco: 'destaque' }]
     });
-    assert.match(htmlComBloco, /Bloco de dados: Área\/segmento e finalidade \(dados do 8\.1\.1\)/);
+    assert.match(htmlComBloco, /Bloco de dados: Área\/segmento e finalidade/);
+    assert.doesNotMatch(htmlComBloco, /\(dados do 8\.1/);
 
     const htmlEditando = runTabRender(true, {
         editingCriterionTitleKey: '__nivel_avaliacao_custom_1',
@@ -733,7 +735,8 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlEditando, /setEditingCriterionTexto/);
     assert.match(htmlEditando, /Bloco de dados/);
     assert.match(htmlEditando, /criterionBlocoSelect-/);
-    assert.match(htmlEditando, /Documentos e uploads \(dados do 8\.1\.3\)/);
+    assert.match(htmlEditando, /Documentos e uploads/);
+    assert.doesNotMatch(htmlEditando, /\(dados do 8\.1/);
     assert.match(htmlEditando, /setEditingCriterionBloco/);
 });
 
@@ -741,12 +744,12 @@ test('critério novo pode exibir um bloco de dados da inscrição', () => {
     const context = {
         customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', bloco: 'destaque' }],
         BLOCOS_DADOS_CRITERIO: [
-            { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
-            { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
-            { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
-            { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
-            { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
-            { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+            { id: 'destaque', titulo: 'Área/segmento e finalidade' },
+            { id: 'viabilidade', titulo: 'Local e sinopse' },
+            { id: 'documentos', titulo: 'Documentos e uploads' },
+            { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
+            { id: 'gratuidade', titulo: 'Gratuidade do evento' },
+            { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
         ],
         DOCUMENTOS_ITEM_813: ['testeCurriculoPessoaFisica'],
         obterDadosDestaqueDrawer: () => [['Área/segmento', 'Teatro'], ['Finalidade', 'Difusão cultural']],

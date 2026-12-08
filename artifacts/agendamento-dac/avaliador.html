@@ -112,6 +112,7 @@
         .drawer-criterion-notes{margin-bottom:16px}
         .drawer-criterion-notes-label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:6px}
         .drawer-criterion-notes-input{width:100%;min-height:76px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:13px;color:#0f172a;background:#fff;resize:vertical;outline:none}
+        select.drawer-criterion-notes-input{min-height:0;height:38px;padding:7px 10px;resize:none;cursor:pointer}
         .drawer-criterion-notes-input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.15)}
         .drawer-criterion-notes-text{white-space:pre-wrap;word-break:break-word;width:100%;min-height:44px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.55;color:#334155;background:#f8fafc}
         .drawer-criterion.is-draggable{cursor:grab}
@@ -2489,12 +2490,12 @@ function obterTextoCriterio(criterionKey) {
 // é o mesmo conjunto de dados que um critério padrão mostra — os dados
 // continuam na inscrição, o critério só escolhe mostrá-los de novo.
 const BLOCOS_DADOS_CRITERIO = [
-    { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
-    { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
-    { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
-    { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
-    { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
-    { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+    { id: 'destaque', titulo: 'Área/segmento e finalidade' },
+    { id: 'viabilidade', titulo: 'Local e sinopse' },
+    { id: 'documentos', titulo: 'Documentos e uploads' },
+    { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
+    { id: 'gratuidade', titulo: 'Gratuidade do evento' },
+    { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
 ];
 
 function obterBlocoCriterio(criterionKey) {
