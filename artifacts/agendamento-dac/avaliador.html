@@ -299,15 +299,15 @@
     <div class="login-box">
         <h1>🎭 Painel do Avaliador</h1>
         <p>DAC — UFSC</p>
-        <form id="evaluatorLoginForm" autocomplete="on" onsubmit="event.preventDefault(); doLogin()">
+        <form id="evaluatorLoginForm" autocomplete="off" onsubmit="event.preventDefault(); doLogin()">
             <div class="form-field">
                 <label for="viewerEmail">Seu E-mail</label>
-                <input type="email" id="viewerEmail" name="email" autocomplete="username" placeholder="avaliador@exemplo.com">
+                <input type="email" id="viewerEmail" name="evaluator_login_email" autocomplete="off" placeholder="avaliador@exemplo.com">
             </div>
             <div class="form-field">
                 <label for="viewerPass">Senha</label>
                 <div class="password-wrap">
-                    <input type="password" id="viewerPass" name="password" autocomplete="current-password" placeholder="••••••••">
+                    <input type="password" id="viewerPass" name="evaluator_login_password" autocomplete="new-password" placeholder="••••••••">
                     <button type="button" class="toggle-password" aria-label="Mostrar senha" title="Mostrar senha" onclick="togglePasswordVisibility('viewerPass', this)">
                         <i class="fa-solid fa-eye"></i>
                     </button>
@@ -597,15 +597,17 @@ function limparSessaoAvaliador() {
 
 // O navegador pode preencher o login com uma credencial salva corrompida
 // (ex.: o campo de e-mail com "Atende totalmente o critério", que não é
-// um e-mail). Começar limpo: se o e-mail preenchido automaticamente não
-// for um e-mail válido, apaga os dois campos para o usuário digitar o
-// login certo uma vez e o navegador salvar a credencial correta. Um
-// e-mail válido preenchido pelo navegador é mantido. Só limpa antes de
-// o usuário digitar qualquer coisa, para não apagar o que ele está
-// digitando.
+// um e-mail). Por isso o formulário não convida o autocompletar
+// (autocomplete="off" e nomes de campo próprios) e, como rede de
+// segurança, qualquer valor inválido preenchido automaticamente é apagado.
+// O preenchimento automático também dispara evento `input`, então a
+// digitação manual é detectada por `keydown`/`paste` (que o autocompletar
+// não produz). Um e-mail válido é mantido.
 let loginDigitadoManualmente = false;
 ['viewerEmail', 'viewerPass'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', () => { loginDigitadoManualmente = true; });
+    const campo = document.getElementById(id);
+    campo?.addEventListener('keydown', () => { loginDigitadoManualmente = true; });
+    campo?.addEventListener('paste', () => { loginDigitadoManualmente = true; });
 });
 function limparLoginSePreenchimentoInvalido() {
     if (loginDigitadoManualmente) return;
@@ -620,8 +622,11 @@ function limparLoginSePreenchimentoInvalido() {
 }
 document.addEventListener('DOMContentLoaded', limparLoginSePreenchimentoInvalido);
 window.addEventListener('pageshow', limparLoginSePreenchimentoInvalido);
-setTimeout(limparLoginSePreenchimentoInvalido, 300);
-setTimeout(limparLoginSePreenchimentoInvalido, 1000);
+// O autocompletar pode chegar tarde; verifica por alguns segundos.
+const limparLoginIntervalo = setInterval(() => {
+    limparLoginSePreenchimentoInvalido();
+}, 500);
+setTimeout(() => clearInterval(limparLoginIntervalo), 5000);
 
 // Restaurar a sessão consultando o servidor; o navegador não decide a permissão.
 (function restore(){
