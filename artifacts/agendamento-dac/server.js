@@ -6299,10 +6299,11 @@ function normalizarCriteriosCustomizados(raw) {
     for (const item of parsed) {
         const key = String(item?.key || '').trim();
         const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 500) : '';
+        const texto = typeof item?.texto === 'string' ? item.texto.trim().slice(0, 2000) : '';
         if (!key.startsWith(RUBRICA_CUSTOM_PREFIX) || !/^[a-zA-Z0-9_]+$/.test(key)) continue;
         if (!title || vistos.has(key)) continue;
         vistos.add(key);
-        resultado.push({ key, title });
+        resultado.push({ key, title, texto });
     }
     return resultado;
 }
@@ -6349,10 +6350,11 @@ app.post('/api/criteria/custom', async (req, res) => {
     const title = typeof req.body?.title === 'string' && req.body.title.trim()
         ? req.body.title.trim().slice(0, 500)
         : 'Novo critério';
+    const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 2000) : '';
     try {
         const atuais = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
         const key = `${RUBRICA_CUSTOM_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const novo = { key, title };
+        const novo = { key, title, texto };
         const atualizados = [...atuais, novo];
         await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
         console.info(`[Avaliações] Critério customizado ${key} criado por ${evaluator.email}.`);
@@ -6369,6 +6371,7 @@ app.patch('/api/criteria/custom', async (req, res) => {
 
     const key = String(req.body?.key || '').trim();
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 500) : '';
+    const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 2000) : undefined;
     if (!key.startsWith(RUBRICA_CUSTOM_PREFIX)) {
         return res.status(400).json({ success: false, error: 'Critério inválido.' });
     }
@@ -6381,7 +6384,7 @@ app.patch('/api/criteria/custom', async (req, res) => {
         if (idx < 0) {
             return res.status(404).json({ success: false, error: 'Critério não encontrado.' });
         }
-        const atualizados = atuais.map((c, i) => (i === idx ? { ...c, title } : c));
+        const atualizados = atuais.map((c, i) => (i === idx ? { ...c, title, ...(texto !== undefined ? { texto } : {}) } : c));
         await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
         console.info(`[Avaliações] Critério customizado ${key} atualizado por ${evaluator.email}.`);
         return res.json({ success: true, criteria: atualizados });

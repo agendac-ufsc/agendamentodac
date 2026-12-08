@@ -640,18 +640,19 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/access$' && route.dest === '/api/[...path].js'));
 });
 
-test('aba Critérios só aparece para avaliador autorizado e exibe apenas títulos, ordem e liberação', () => {
+test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ordem e liberação; ao editar, permite editar o texto do critério', () => {
     assert.match(html, /id="tabBtnCriterios"[^>]*hidden/);
     assert.match(html, /id="painelCriterios"[^>]*hidden/);
 
-    const runTabRender = (viewerCanDeleteInscricoes) => {
+    const runTabRender = (viewerCanDeleteInscricoes, overrides = {}) => {
         const container = { innerHTML: '' };
         const context = {
             viewerCanDeleteInscricoes,
-            customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }],
+            customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: 'Texto fixo do critério' }],
             criterionOrder: ['__nivel_avaliacao_custom_1', '__nivel_avaliacao', '__nivel_avaliacao_812'],
             criterionAccess: { __nivel_avaliacao_812: false },
             editingCriterionTitleKey: null,
+            editingCriterionTexto: '',
             savingCriterionTitleKey: null,
             CHAVES_RUBRICA_NIVEIS: ['__nivel_avaliacao', '__nivel_avaliacao_812'],
             RUBRICA_NIVEL_ID: '__nivel_avaliacao',
@@ -668,7 +669,8 @@ test('aba Critérios só aparece para avaliador autorizado e exibe apenas títul
             criterionTitles: {},
             document: { getElementById: id => (id === 'criteriosTabContent' ? container : null) },
             escapeHtml: valor => String(valor ?? ''),
-            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;')
+            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;'),
+            ...overrides
         };
         const source = [
             extractFunction('ehCriterioCustomizado'),
@@ -696,9 +698,18 @@ test('aba Critérios só aparece para avaliador autorizado e exibe apenas títul
     assert.match(htmlAutorizado, /Após os critérios anteriores/);
     assert.doesNotMatch(htmlAutorizado, /drawer-criterion-notes-input/);
     assert.doesNotMatch(htmlAutorizado, /Clique aqui para avaliar/);
+
+    const htmlEditando = runTabRender(true, {
+        editingCriterionTitleKey: '__nivel_avaliacao_custom_1',
+        editingCriterionTexto: 'Texto fixo do critério'
+    });
+    assert.match(htmlEditando, /Texto do critério/);
+    assert.match(htmlEditando, /criterionTextoInput-/);
+    assert.match(htmlEditando, /Texto fixo do critério/);
+    assert.match(htmlEditando, /setEditingCriterionTexto/);
 });
 
-test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra inclui texto e avaliação', () => {
+test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra exibe texto fixo e avaliação', () => {
     const runCustomRender = (viewerCanDeleteInscricoes, customCriteria = []) => {
         const context = {
             viewerCanDeleteInscricoes,
@@ -723,6 +734,7 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             extractFunction('ehCriterioCustomizado'),
             extractFunction('obterSufixoRubrica'),
             extractFunction('obterTituloCriterio'),
+            extractFunction('obterTextoCriterio'),
             extractFunction('renderAddCriterionBar'),
             extractFunction('renderCriterionHeader'),
             extractFunction('renderCustomCriterionItem'),
@@ -735,18 +747,23 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
         };
     };
 
-    const semPermissao = runCustomRender(false, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }]);
+    const semPermissao = runCustomRender(false, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: 'Texto fixo do critério' }]);
     assert.equal(semPermissao.bar, '');
     assert.match(semPermissao.section, /Critério Extra/);
-    assert.match(semPermissao.section, /drawer-criterion-notes-input/);
-    assert.match(semPermissao.section, /Observação salva/);
+    assert.match(semPermissao.section, /Texto fixo do critério/);
+    assert.match(semPermissao.section, /drawer-criterion-notes-text/);
+    assert.doesNotMatch(semPermissao.section, /drawer-criterion-notes-input/);
+    assert.doesNotMatch(semPermissao.section, /<textarea/);
+    assert.doesNotMatch(semPermissao.section, /Observação salva/);
     assert.match(semPermissao.section, /data-eval="__nivel_avaliacao_custom_1"/);
     assert.doesNotMatch(semPermissao.section, /drawer-criterion-edit-btn/);
     assert.doesNotMatch(semPermissao.section, /draggable="true"/);
 
-    const comPermissao = runCustomRender(true, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra' }]);
+    const comPermissao = runCustomRender(true, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: 'Texto fixo do critério' }]);
     assert.match(comPermissao.bar, /btn-add-criterion/);
     assert.match(comPermissao.bar, /Adicionar critério/);
+    assert.match(comPermissao.section, /Texto fixo do critério/);
+    assert.doesNotMatch(comPermissao.section, /<textarea/);
     assert.match(comPermissao.section, /iniciarEdicaoTituloCriterio/);
     assert.match(comPermissao.section, /removerCriterioCustomizado/);
     assert.match(comPermissao.section, /draggable="true"/);

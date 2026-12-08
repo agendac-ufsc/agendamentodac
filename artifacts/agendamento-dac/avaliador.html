@@ -113,6 +113,7 @@
         .drawer-criterion-notes-label{display:block;font-size:12px;font-weight:700;color:#475569;margin-bottom:6px}
         .drawer-criterion-notes-input{width:100%;min-height:76px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;font-size:13px;color:#0f172a;background:#fff;resize:vertical;outline:none}
         .drawer-criterion-notes-input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.15)}
+        .drawer-criterion-notes-text{white-space:pre-wrap;word-break:break-word;width:100%;min-height:44px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.55;color:#334155;background:#f8fafc}
         .drawer-criterion.is-draggable{cursor:grab}
         .drawer-criterion.is-draggable:active{cursor:grabbing}
         .drawer-criterion-drag-handle{display:inline-flex;align-items:center;justify-content:center;color:rgba(255,255,255,.78);font-size:14px;flex-shrink:0;padding-right:2px}
@@ -535,6 +536,11 @@ let criterionAccess = {};
 let draggedCriterionKey = null;
 let editingCriterionTitleKey = null;
 let savingCriterionTitleKey = null;
+// Rascunho do texto do critério enquanto ele é editado na aba Critérios.
+let editingCriterionTexto = '';
+function setEditingCriterionTexto(value) {
+    editingCriterionTexto = String(value ?? '');
+}
 
 function ehCriterioCustomizado(criterionKey) {
     return String(criterionKey || '').startsWith(RUBRICA_CUSTOM_PREFIX);
@@ -2448,6 +2454,7 @@ function resetarEstadosRubrica() {
     });
     editingCriterionTitleKey = null;
     savingCriterionTitleKey = null;
+    editingCriterionTexto = '';
 }
 
 function obterTituloCriterio(criterionKey) {
@@ -2456,6 +2463,16 @@ function obterTituloCriterio(criterionKey) {
         return encontrado?.title || 'Novo critério';
     }
     return criterionTitles?.[criterionKey] || CRITERION_TITLES_DEFAULT?.[criterionKey] || '';
+}
+
+// Texto fixo do critério, definido na aba Critérios. Nas avaliações ele só
+// é exibido, sem edição.
+function obterTextoCriterio(criterionKey) {
+    if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
+        const encontrado = (Array.isArray(customCriteria) ? customCriteria : []).find(c => c.key === criterionKey);
+        return String(encontrado?.texto || '');
+    }
+    return '';
 }
 
 function renderAddCriterionBar() {
@@ -2481,7 +2498,7 @@ function renderCriterionBuilderToolbar() {
             <button type="button" class="btn-add-criterion" onclick="adicionarCriterioCustomizado()">
                 <i class="fas fa-plus"></i> Adicionar critério
             </button>
-            <span class="criterion-builder-hint">Ao adicionar, o novo critério vai para a aba <strong>Critérios</strong> para você editar o título, definir a ordem e a visibilidade.</span>
+            <span class="criterion-builder-hint">Ao adicionar, o novo critério vai para a aba <strong>Critérios</strong> para você editar o título e o texto, definir a ordem e a visibilidade.</span>
         </div>
     `;
 }
@@ -2511,6 +2528,10 @@ function renderCriteriosTab() {
                 const ultimo = index === ordem.length - 1;
                 return `<div class="criteria-tab-card drawer-criterion-step" data-criterion-key="${escapeAttr(key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(key)}')">
                     ${renderCriterionHeader(key)}
+                    ${ehCriterioCustomizado(key) && editingCriterionTitleKey === key ? `<div class="drawer-criterion-notes">
+                        <label class="drawer-criterion-notes-label" for="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}">Texto do critério</label>
+                        <textarea class="drawer-criterion-notes-input" id="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}" placeholder="Digite o texto deste critério..." oninput="setEditingCriterionTexto(this.value)">${escapeHtml(editingCriterionTexto)}</textarea>
+                    </div>` : ''}
                     <div class="criteria-tab-controls">
                         <div class="criteria-tab-order-btns">
                             <button type="button" class="criteria-move-btn" onclick="moverCriterioNaOrdem('${escapeAttr(key)}', -1)" ${primeiro ? 'disabled' : ''} title="Mover para cima">
@@ -2577,20 +2598,14 @@ async function atualizarAcessoCriterio(criterionKey, immediate) {
     } catch (e) {}
 }
 
-function setCriterionTexto(criterionKey, value) {
-    currentAvaliacaoScores[`${criterionKey}_texto`] = String(value ?? '');
-}
-
 function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao = false) {
-    const sufixo = obterSufixoRubrica(key);
-    const textoSalvo = String(existingScores?.[`${key}_texto`] ?? '');
-    const textoAtual = String(currentAvaliacaoScores?.[`${key}_texto`] ?? textoSalvo);
+    const textoFixo = obterTextoCriterio(key);
     return renderEtapaAvaliacao(existingScores, key, `
         ${renderCriterionHeader(key)}
-        <div class="drawer-criterion-notes">
-            <label class="drawer-criterion-notes-label" for="criterionNotes-${escapeAttr(sufixo)}">Observações / texto do critério</label>
-            <textarea class="drawer-criterion-notes-input" id="criterionNotes-${escapeAttr(sufixo)}" placeholder="Digite aqui o texto ou observação deste critério..." oninput="setCriterionTexto('${escapeAttr(key)}', this.value)">${escapeHtml(textoAtual)}</textarea>
-        </div>
+        ${textoFixo ? `<div class="drawer-criterion-notes">
+            <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
+            <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
+        </div>` : ''}
         ${renderEvaluationBlock(existingScores, key)}
     `, correcaoReprovacao);
 }
@@ -2737,6 +2752,7 @@ async function adicionarCriterioCustomizado() {
         customCriteria = Array.isArray(data.criteria) ? data.criteria : [...customCriteria, data.criterion].filter(Boolean);
         if (data.criterion?.key) {
             editingCriterionTitleKey = data.criterion.key;
+            editingCriterionTexto = '';
             obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
         }
         alternarAbaAvaliador('criterios');
@@ -2781,7 +2797,10 @@ async function removerCriterioCustomizado(criterionKey) {
             throw new Error(data.error || 'Não foi possível remover o critério.');
         }
         customCriteria = Array.isArray(data.criteria) ? data.criteria : customCriteria.filter(c => c.key !== criterionKey);
-        if (editingCriterionTitleKey === criterionKey) editingCriterionTitleKey = null;
+        if (editingCriterionTitleKey === criterionKey) {
+            editingCriterionTitleKey = null;
+            editingCriterionTexto = '';
+        }
         renderAvaliacaoList();
     } catch (error) {
         alert(error.message || 'Erro ao remover critério.');
@@ -2791,6 +2810,7 @@ async function removerCriterioCustomizado(criterionKey) {
 function iniciarEdicaoTituloCriterio(criterionKey) {
     if (viewerCanDeleteInscricoes !== true) return;
     editingCriterionTitleKey = criterionKey;
+    editingCriterionTexto = obterTextoCriterio(criterionKey);
     renderAvaliacaoList();
     const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
     if (input) {
@@ -2803,6 +2823,7 @@ function iniciarEdicaoTituloCriterio(criterionKey) {
 function cancelarEdicaoTituloCriterio() {
     if (savingCriterionTitleKey) return;
     editingCriterionTitleKey = null;
+    editingCriterionTexto = '';
     renderAvaliacaoList();
 }
 
@@ -2829,10 +2850,12 @@ async function salvarTituloCriterio(criterionKey) {
     renderAvaliacaoList();
     try {
         const endpoint = ehCriterioCustomizado(criterionKey) ? '/api/criteria/custom' : '/api/criteria/titles';
+        const body = { key: criterionKey, title: novoTitulo };
+        if (ehCriterioCustomizado(criterionKey)) body.texto = editingCriterionTexto;
         const response = await fetch(endpoint, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: criterionKey, title: novoTitulo })
+            body: JSON.stringify(body)
         });
         const data = await response.json().catch(() => ({}));
         if (response.status === 401) {
@@ -2843,6 +2866,7 @@ async function salvarTituloCriterio(criterionKey) {
         if (response.status === 403) {
             viewerCanDeleteInscricoes = false;
             editingCriterionTitleKey = null;
+            editingCriterionTexto = '';
             savingCriterionTitleKey = null;
             renderAvaliacaoList();
             alert(data.error || 'Sem permissão para editar os títulos dos critérios.');
@@ -2863,6 +2887,7 @@ async function salvarTituloCriterio(criterionKey) {
             criterionTitles[criterionKey] = novoTitulo;
         }
         editingCriterionTitleKey = null;
+        editingCriterionTexto = '';
     } catch (error) {
         alert(error.message || 'Erro ao salvar o título do critério.');
     } finally {
