@@ -6414,6 +6414,53 @@ app.delete('/api/criteria/custom', async (req, res) => {
     }
 });
 
+const RUBRICA_REMOVIDOS_KEY = 'rubrica_criterios_removidos';
+
+function normalizarCriteriosRemovidos(raw) {
+    const parsed = parseRedisValue(raw);
+    if (!Array.isArray(parsed)) return [];
+    const vistos = new Set();
+    const resultado = [];
+    for (const item of parsed) {
+        const key = String(item || '').trim();
+        if (!RUBRICA_NIVEL_CHAVES.includes(key) || vistos.has(key)) continue;
+        vistos.add(key);
+        resultado.push(key);
+    }
+    return resultado;
+}
+
+app.get('/api/criteria/removed', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const raw = redis ? await redis.get(RUBRICA_REMOVIDOS_KEY) : null;
+        res.json(normalizarCriteriosRemovidos(raw));
+    } catch (e) {
+        res.json([]);
+    }
+});
+
+app.delete('/api/criteria/removed', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const key = String(req.query?.key || req.body?.key || '').trim();
+    if (!RUBRICA_NIVEL_CHAVES.includes(key)) {
+        return res.status(400).json({ success: false, error: 'Critério inválido.' });
+    }
+    try {
+        const atuais = normalizarCriteriosRemovidos(await redis.get(RUBRICA_REMOVIDOS_KEY));
+        if (atuais.includes(key)) return res.json({ success: true, removed: atuais });
+        const atualizados = [...atuais, key];
+        await redis.set(RUBRICA_REMOVIDOS_KEY, atualizados);
+        console.info(`[Avaliações] Critério padrão ${key} removido por ${evaluator.email}.`);
+        return res.json({ success: true, removed: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao remover critério padrão:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível remover o critério.' });
+    }
+});
+
 const RUBRICA_ORDEM_KEY = 'rubrica_criterios_ordem';
 
 function normalizarOrdemCriterios(raw, customCriterios = []) {
@@ -6461,61 +6508,6 @@ app.put('/api/criteria/order', async (req, res) => {
     } catch (e) {
         console.error('❌ Erro ao salvar ordem dos critérios:', e.message);
         return res.status(500).json({ success: false, error: 'Não foi possível salvar a ordem dos critérios.' });
-    }
-});
-
-const RUBRICA_ACESSO_KEY = 'rubrica_criterios_acesso';
-
-function normalizarAcessoCriterios(raw, customCriterios = []) {
-    const parsed = parseRedisValue(raw);
-    const validas = new Set([
-        ...RUBRICA_NIVEL_CHAVES,
-        ...(Array.isArray(customCriterios) ? customCriterios.map(c => c.key) : [])
-    ]);
-    const resultado = {};
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return resultado;
-    for (const [key, value] of Object.entries(parsed)) {
-        if (validas.has(key) && typeof value === 'boolean') {
-            resultado[key] = value;
-        }
-    }
-    return resultado;
-}
-
-app.get('/api/criteria/access', async (req, res) => {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-    try {
-        const custom = redis ? normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY)) : [];
-        const raw = redis ? await redis.get(RUBRICA_ACESSO_KEY) : null;
-        res.json(normalizarAcessoCriterios(raw, custom));
-    } catch (e) {
-        res.json({});
-    }
-});
-
-app.put('/api/criteria/access', async (req, res) => {
-    const evaluator = await requireAuthorizedCriterionEditor(req, res);
-    if (!evaluator) return;
-
-    const key = String(req.body?.key || '').trim();
-    const immediate = req.body?.immediate;
-    if (!key || typeof immediate !== 'boolean') {
-        return res.status(400).json({ success: false, error: 'Informe o critério e o modo de acesso.' });
-    }
-    try {
-        const custom = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
-        const validas = new Set([...RUBRICA_NIVEL_CHAVES, ...custom.map(c => c.key)]);
-        if (!validas.has(key)) {
-            return res.status(400).json({ success: false, error: 'Critério inválido.' });
-        }
-        const atuais = normalizarAcessoCriterios(await redis.get(RUBRICA_ACESSO_KEY), custom);
-        const atualizados = { ...atuais, [key]: immediate };
-        await redis.set(RUBRICA_ACESSO_KEY, atualizados);
-        console.info(`[Avaliações] Acesso do critério ${key} definido como ${immediate ? 'imediato' : 'sequencial'} por ${evaluator.email}.`);
-        return res.json({ success: true, access: atualizados });
-    } catch (e) {
-        console.error('❌ Erro ao salvar acesso do critério:', e.message);
-        return res.status(500).json({ success: false, error: 'Não foi possível salvar a visibilidade do critério.' });
     }
 });
 

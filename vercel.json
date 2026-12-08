@@ -60,7 +60,7 @@
       "dest": "/api/[...path].js"
     },
     {
-      "src": "^/api/criteria/access$",
+      "src": "^/api/criteria/removed$",
       "dest": "/api/[...path].js"
     },
     {

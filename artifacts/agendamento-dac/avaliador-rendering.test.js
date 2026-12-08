@@ -380,11 +380,11 @@ test('justificativa reúne todos os itens eliminatórios', () => {
     assert.deepEqual(Array.from(resultado.itens), ['8.1.1', '8.1.2']);
 });
 
-test('libera 8.1.1 e 8.1.2 juntos e mantém os critérios seguintes em sequência', () => {
+test('somente o primeiro critério fica acessível logo de primeira e os seguintes liberam em sequência', () => {
     const { functions, keys } = createSequentialEvaluationFlow();
 
     assert.equal(functions.criterioBloqueado(keys[0], {}), false);
-    assert.equal(functions.criterioBloqueado(keys[1], {}), false);
+    assert.equal(functions.criterioBloqueado(keys[1], {}), true);
     assert.equal(functions.criterioBloqueado(keys[2], {}), true);
     assert.equal(functions.obterPrimeiroCriterioPendente({}), keys[0]);
 
@@ -394,7 +394,7 @@ test('libera 8.1.1 e 8.1.2 juntos e mantém os critérios seguintes em sequênci
     assert.equal(functions.obterPrimeiroCriterioPendente(firstScoreSaved), keys[1]);
 
     const secondScoreOnly = { [keys[1]]: 1 };
-    assert.equal(functions.criterioBloqueado(keys[1], secondScoreOnly), false);
+    assert.equal(functions.criterioBloqueado(keys[1], secondScoreOnly), true);
     assert.equal(functions.criterioBloqueado(keys[2], secondScoreOnly), true);
 
     const secondScoreSaved = { ...firstScoreSaved, [keys[1]]: 1 };
@@ -637,10 +637,10 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/custom$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/order$' && route.dest === '/api/[...path].js'));
-    assert.ok(config.routes.some(route => route.src === '^/api/criteria/access$' && route.dest === '/api/[...path].js'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/removed$' && route.dest === '/api/[...path].js'));
 });
 
-test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ordem e liberação; ao editar, permite editar o texto do critério', () => {
+test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ordem e exclusão; ao editar, permite editar o texto do critério', () => {
     assert.match(html, /id="tabBtnCriterios"[^>]*hidden/);
     assert.match(html, /id="painelCriterios"[^>]*hidden/);
 
@@ -650,7 +650,7 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             viewerCanDeleteInscricoes,
             customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: 'Texto fixo do critério' }],
             criterionOrder: ['__nivel_avaliacao_custom_1', '__nivel_avaliacao', '__nivel_avaliacao_812'],
-            criterionAccess: { __nivel_avaliacao_812: false },
+            removedCriteria: [],
             editingCriterionTitleKey: null,
             editingCriterionTexto: '',
             savingCriterionTitleKey: null,
@@ -694,9 +694,18 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlAutorizado, /8\.1\.2 Título padrão/);
     assert.match(htmlAutorizado, /Subir/);
     assert.match(htmlAutorizado, /Descer/);
-    assert.match(htmlAutorizado, /Acessível logo de primeira/);
-    assert.match(htmlAutorizado, /Após os critérios anteriores/);
+    assert.match(htmlAutorizado, /primeiro critério fica acessível logo de primeira/);
+    assert.doesNotMatch(htmlAutorizado, /Liberação:/);
+    assert.doesNotMatch(htmlAutorizado, /criteria-access-select/);
+    assert.doesNotMatch(htmlAutorizado, /Acessível logo de primeira/);
+    assert.doesNotMatch(htmlAutorizado, /Após os critérios anteriores/);
+    assert.match(htmlAutorizado, /removerCriterio\('__nivel_avaliacao'\)/);
+    assert.match(htmlAutorizado, /removerCriterio\('__nivel_avaliacao_custom_1'\)/);
     assert.doesNotMatch(htmlAutorizado, /drawer-criterion-notes-input/);
+
+    const htmlSemRemovido = runTabRender(true, { removedCriteria: ['__nivel_avaliacao_812'] });
+    assert.doesNotMatch(htmlSemRemovido, /8\.1\.2 Título padrão/);
+    assert.match(htmlSemRemovido, /8\.1\.1 Título padrão/);
     assert.doesNotMatch(htmlAutorizado, /Clique aqui para avaliar/);
 
     const htmlEditando = runTabRender(true, {
@@ -765,7 +774,7 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
     assert.match(comPermissao.section, /Texto fixo do critério/);
     assert.doesNotMatch(comPermissao.section, /<textarea/);
     assert.match(comPermissao.section, /iniciarEdicaoTituloCriterio/);
-    assert.match(comPermissao.section, /removerCriterioCustomizado/);
+    assert.match(comPermissao.section, /removerCriterio\('__nivel_avaliacao_custom_1'\)/);
     assert.match(comPermissao.section, /draggable="true"/);
     assert.match(comPermissao.section, /fa-grip-vertical/);
 });
