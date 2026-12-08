@@ -6130,6 +6130,22 @@ const CRITERIOS_DEFAULT = [
     { id: 'D', nome: 'Viabilidade Técnica', peso: 1 }
 ];
 const RUBRICA_NIVEL_ID = '__nivel_avaliacao';
+// Correção ortográfica dos nomes dos níveis da rubrica.
+// Os nomes vivem no Redis (chave 'criterios'), editáveis no painel do admin,
+// e não no código — por isso a correção é aplicada na leitura e na gravação
+// da API, e o valor corrigido é persistido de volta no Redis.
+const CORRECOES_NOMES_CRITERIOS = {
+    'Não etende ao critério': 'Não atende ao critério'
+};
+function normalizarNomesCriterios(criterios) {
+    if (!Array.isArray(criterios)) return criterios;
+    return criterios.map(c => {
+        if (!c || typeof c !== 'object') return c;
+        const nome = typeof c.nome === 'string' ? c.nome.trim() : c.nome;
+        const corrigido = CORRECOES_NOMES_CRITERIOS[nome];
+        return corrigido ? { ...c, nome: corrigido } : c;
+    });
+}
 const RUBRICA_NIVEL_CHAVES = [
     '__nivel_avaliacao',
     '__nivel_avaliacao_812',
@@ -6163,9 +6179,14 @@ function normalizarSnapshotAvaliacao(snapshot) {
 app.get('/api/criteria', async (req, res) => {
     try {
         const raw = redis ? await redis.get('criterios') : null;
-        res.json(parseRedisValue(raw) || CRITERIOS_DEFAULT);
+        const lista = parseRedisValue(raw) || CRITERIOS_DEFAULT;
+        const corrigida = normalizarNomesCriterios(lista);
+        if (redis && JSON.stringify(corrigida) !== JSON.stringify(lista)) {
+            try { await redis.set('criterios', corrigida); } catch {}
+        }
+        res.json(corrigida);
     } catch (e) {
-        res.json(CRITERIOS_DEFAULT);
+        res.json(normalizarNomesCriterios(CRITERIOS_DEFAULT));
     }
 });
 
@@ -6173,7 +6194,8 @@ app.post('/api/criteria', async (req, res) => {
     const { criteria } = req.body;
     if (!Array.isArray(criteria)) return res.status(400).json({ error: 'Lista de critérios inválida.' });
     try {
-        if (redis) await redis.set('criterios', criteria);
+        const corrigida = normalizarNomesCriterios(criteria);
+        if (redis) await redis.set('criterios', corrigida);
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: 'Erro ao salvar critérios.' });

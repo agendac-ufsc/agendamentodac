@@ -690,6 +690,15 @@ async function loadCriteria() {
         const r = await fetch('/api/criteria');
         const data = await r.json();
         criterios = Array.isArray(data) ? data : [];
+        // Correção ortográfica dos níveis da rubrica ("Não etende" -> "Não atende").
+        // Os nomes vêm do servidor (Redis), então corrige também aqui caso a
+        // resposta venha de cache ou de uma versão antiga da API.
+        criterios = criterios.map(c => {
+            if (!c || typeof c !== 'object' || typeof c.nome !== 'string') return c;
+            return c.nome.trim() === 'Não etende ao critério'
+                ? { ...c, nome: 'Não atende ao critério' }
+                : c;
+        });
     } catch(e) { criterios = []; }
 }
 
