@@ -589,6 +589,34 @@ function limparSessaoAvaliador() {
     savingCriterionTitleKey = null;
 }
 
+// O navegador pode preencher o login com uma credencial salva corrompida
+// (ex.: o campo de e-mail com "Atende totalmente o critério", que não é
+// um e-mail). Começar limpo: se o e-mail preenchido automaticamente não
+// for um e-mail válido, apaga os dois campos para o usuário digitar o
+// login certo uma vez e o navegador salvar a credencial correta. Um
+// e-mail válido preenchido pelo navegador é mantido. Só limpa antes de
+// o usuário digitar qualquer coisa, para não apagar o que ele está
+// digitando.
+let loginDigitadoManualmente = false;
+['viewerEmail', 'viewerPass'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', () => { loginDigitadoManualmente = true; });
+});
+function limparLoginSePreenchimentoInvalido() {
+    if (loginDigitadoManualmente) return;
+    const emailInput = document.getElementById('viewerEmail');
+    const passInput = document.getElementById('viewerPass');
+    if (!emailInput || !passInput) return;
+    const email = emailInput.value.trim();
+    if (email && !email.includes('@')) {
+        emailInput.value = '';
+        passInput.value = '';
+    }
+}
+document.addEventListener('DOMContentLoaded', limparLoginSePreenchimentoInvalido);
+window.addEventListener('pageshow', limparLoginSePreenchimentoInvalido);
+setTimeout(limparLoginSePreenchimentoInvalido, 300);
+setTimeout(limparLoginSePreenchimentoInvalido, 1000);
+
 // Restaurar a sessão consultando o servidor; o navegador não decide a permissão.
 (function restore(){
     const role = localStorage.getItem('dac_role');
