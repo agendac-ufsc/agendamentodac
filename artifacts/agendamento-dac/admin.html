@@ -663,6 +663,15 @@
                     <label class="toggle-switch"><input type="checkbox" id="cfgSomenteFinSemana"><span class="ts"></span></label>
                 </div>
 
+                <!-- Bloqueio de manhãs de fim de semana -->
+                <div class="regra-row">
+                    <div>
+                        <h4>Bloquear manhãs de sábado e domingo</h4>
+                        <p>Se ativo, os horários das 8h às 12h30 ficam bloqueados aos sábados e domingos, liberando a partir das 13h.</p>
+                    </div>
+                    <label class="toggle-switch"><input type="checkbox" id="cfgBloquearManhaFimDeSemana"><span class="ts"></span></label>
+                </div>
+
                 <button class="btn-top btn-purple" style="margin-top:4px" onclick="saveConfigs()"><i class="fas fa-save"></i> Salvar Regras</button>
 
                 <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 16px">
@@ -4020,6 +4029,8 @@ async function loadConfigs() {
         if (unificar) unificar.checked = c.unificarEspacos !== false;
         const sfin = document.getElementById('cfgSomenteFinSemana');
         if (sfin) sfin.checked = !!c.somenteFinaisDeSemana;
+        const bmf = document.getElementById('cfgBloquearManhaFimDeSemana');
+        if (bmf) bmf.checked = !!c.bloquearManhaFimDeSemana;
         const hl = c.horariosLimites || {};
         document.getElementById('h-ensaio-fim').value = hl.ensaio?.fim || '17:00';
         document.getElementById('h-montagem-fim').value = hl.montagem?.fim || '21:00';
@@ -4155,6 +4166,7 @@ async function saveConfigs() {
         permitirDisputa: document.getElementById('cfgDisputa').checked,
         unificarEspacos: document.getElementById('cfgUnificarEspacos').checked,
         somenteFinaisDeSemana: document.getElementById('cfgSomenteFinSemana').checked,
+        bloquearManhaFimDeSemana: document.getElementById('cfgBloquearManhaFimDeSemana').checked,
         horariosLimites: {
             ensaio:     { fim: document.getElementById('h-ensaio-fim').value },
             montagem:   { fim: document.getElementById('h-montagem-fim').value },

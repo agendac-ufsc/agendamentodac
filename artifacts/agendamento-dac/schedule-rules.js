@@ -1,7 +1,10 @@
 'use strict';
 
+const { parseTimeRange } = require('./schedule-time-conflicts');
+
 const MAX_REHEARSALS_PER_PROPOSAL = 2;
 const EVENT_DAYS_WITH_RESTRICTION = new Set([0, 4, 5, 6]);
+const WEEKEND_MORNING_BLOCK_START_MINUTES = 13 * 60; // Manhãs de sáb/dom liberam a partir das 13h
 
 function stageItems(value) {
     if (value === undefined || value === null) return [];
@@ -26,7 +29,7 @@ function normalizeDateSet(value) {
         .filter(date => getIsoWeekday(date) !== null));
 }
 
-function validateScheduleRules(stages, restrictNonRehearsalDates = false, releasedDates = [], blockedDates = []) {
+function validateScheduleRules(stages, restrictNonRehearsalDates = false, releasedDates = [], blockedDates = [], blockWeekendMornings = false) {
     const schedule = stages && typeof stages === 'object' ? stages : {};
     const releasedDateSet = normalizeDateSet(releasedDates);
     const blockedDateSet = normalizeDateSet(blockedDates);
@@ -66,6 +69,22 @@ function validateScheduleRules(stages, restrictNonRehearsalDates = false, releas
                 const weekday = getIsoWeekday(date);
                 if (weekday === null || (!releasedDateSet.has(date) && !EVENT_DAYS_WITH_RESTRICTION.has(weekday))) {
                     return 'Inscrições só são aceitas para datas de quinta-feira a domingo.';
+                }
+            }
+        }
+    }
+
+    if (blockWeekendMornings) {
+        for (const value of Object.values(schedule)) {
+            for (const item of stageItems(value)) {
+                if (!item?.data || !item?.horario) continue;
+                const date = String(item.data).trim();
+                const weekday = getIsoWeekday(date);
+                if (weekday !== 0 && weekday !== 6) continue;
+                const range = parseTimeRange(item.horario);
+                if (!range) continue;
+                if (range.start < WEEKEND_MORNING_BLOCK_START_MINUTES) {
+                    return 'Aos sábados e domingos, os horários da manhã (8h às 12h30) estão bloqueados. Escolha um horário a partir das 13h.';
                 }
             }
         }

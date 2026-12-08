@@ -49,6 +49,17 @@ test('a restrição quinta a domingo continua valendo para eventos', () => {
     assert.equal(validateScheduleRules(etapas, false), null);
 });
 
+test('manhãs de sábado e domingo ficam bloqueadas quando a regra está ativa', () => {
+    // 2026-11-21 é sábado e 2026-11-22 é domingo; 2026-11-20 é sexta-feira.
+    const sabadoManha = { evento: { data: '2026-11-21', horario: '09:00 às 10:00' } };
+    assert.match(validateScheduleRules(sabadoManha, false, [], [], true), /manhã/);
+    assert.match(validateScheduleRules({ evento: { data: '2026-11-21', horario: '12:30 às 13:30' } }, false, [], [], true), /manhã/);
+    assert.match(validateScheduleRules({ evento: { data: '2026-11-22', horario: '09:00 às 10:00' } }, false, [], [], true), /manhã/);
+    assert.equal(validateScheduleRules({ evento: { data: '2026-11-21', horario: '13:00 às 14:00' } }, false, [], [], true), null);
+    assert.equal(validateScheduleRules({ evento: { data: '2026-11-20', horario: '09:00 às 10:00' } }, false, [], [], true), null);
+    assert.equal(validateScheduleRules(sabadoManha, false, [], [], false), null);
+});
+
 test('parseTimeRange aceita os formatos atuais e legado', () => {
     assert.deepEqual(parseTimeRange('18:00 às 19:30'), { start: 1080, end: 1170 });
     assert.deepEqual(parseTimeRange('18:00 - 19:30'), { start: 1080, end: 1170 });

@@ -516,6 +516,7 @@
         let dataInicioEdital = null; // Data mínima conforme edital selecionado (YYYY-MM-DD)
         let botoesHomeDataInicio = {}; // { interno: 'YYYY-MM-DD', externo: ..., ensaio: ... }
         let somenteFinaisDeSemana = false; // Se true, bloqueia seg/ter/qua no calendário
+        let bloquearManhaFimDeSemana = false; // Se true, bloqueia os horários da manhã (8h às 12h30) aos sábados e domingos
         let mensagemBotoesDesativados = 'As inscrições estão encerradas no momento.';
 
         steps.forEach(s => {
@@ -530,6 +531,7 @@
                     permitirDisputa = config.permitirDisputa !== false;
                     unificarEspacos = config.unificarEspacos !== false;
                     somenteFinaisDeSemana = !!config.somenteFinaisDeSemana;
+                    bloquearManhaFimDeSemana = !!config.bloquearManhaFimDeSemana;
                     if (config.horariosLimites) horariosLimites = config.horariosLimites;
                     datasBloqueadas = config.datasBloqueadas || [];
                     
@@ -798,6 +800,11 @@
             });
         }
 
+        // Manhãs de fim de semana: com a regra ativa, sáb/dom só liberam a partir das 13h
+        function manhaFimDeSemanaBloqueada(diaSemana, minutosInicio) {
+            return bloquearManhaFimDeSemana && (diaSemana === 0 || diaSemana === 6) && minutosInicio < 13 * 60;
+        }
+
         function renderStepCalendar(step) {
             const container = document.getElementById(`calendar-${step}`);
             const sel = selections[step];
@@ -889,6 +896,7 @@
                         ).some(inicio => {
                             const fim = inicio + 60;
                             if (dateStr === hojeCalendario && fim <= agoraMinutos) return false;
+                            if (manhaFimDeSemanaBloqueada(diasSemana, inicio)) return false;
                             return !bloqueiaIntervalo(inicio, fim);
                         });
                         const dayBlocked = !existeHorarioLivre;
@@ -1022,6 +1030,13 @@
                         slot.title = sel.start && !sel.end
                             ? 'Este horário de início já passou'
                             : 'Este horário de término já passou';
+                        container.appendChild(slot);
+                        continue;
+                    }
+
+                    if (manhaFimDeSemanaBloqueada(sel.date.getDay(), minutosDoHorario)) {
+                        slot.classList.add('busy');
+                        slot.title = 'Horários da manhã bloqueados aos sábados e domingos — liberado a partir das 13h.';
                         container.appendChild(slot);
                         continue;
                     }

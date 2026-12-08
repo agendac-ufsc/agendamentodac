@@ -647,6 +647,7 @@ const MENSAGEM_DIVULGACAO_PADRAO_ANTIGA = "Olá, {{nome}}\nPara viabilizar a div
 const MENSAGEM_DIVULGACAO_PADRAO = "Olá, {{nome}}\nPara viabilizar a divulgação do seu evento nas mídias institucionais da UFSC, solicitamos o envio de fotos, release e uma síntese do evento com as informações essenciais (o quê, onde, quando e quanto custa) pelo formulário seguro desta mensagem. Após o envio, o sistema encaminhará os materiais para divulgadac@contato.ufsc.br e ivo.caoe@ufsc.br e registrará o recebimento.\n\nEnvie os materiais, preferencialmente, com no mínimo 7 (sete) dias de antecedência em relação à data do evento, para viabilizar a inclusão nas mídias institucionais.\nEm caso de dúvidas, entre em contato com os endereços informados.";
 let MENSAGEM_DIVULGACAO = MENSAGEM_DIVULGACAO_PADRAO;
 let SOMENTE_FINSEMANA = false; // Se true, inscrições só são aceitas de qui a dom
+let BLOQUEAR_MANHA_FIMDESEMANA = false; // Se true, bloqueia os horários da manhã (8h às 12h30) aos sábados e domingos
 
 const CONFIG_KEY = 'agendamentos_config';
 async function obterNumeroAvaliadoresCadastrados() {
@@ -743,6 +744,7 @@ const getConfigs = async (caller = 'unknown') => {
                 PERMITIR_DISPUTA = normalizarBooleano(configs.permitirDisputa, true);
                 UNIFICAR_ESPACOS = normalizarBooleano(configs.unificarEspacos, true);
                 SOMENTE_FINSEMANA = normalizarBooleano(configs.somenteFinaisDeSemana, false);
+                BLOQUEAR_MANHA_FIMDESEMANA = normalizarBooleano(configs.bloquearManhaFimDeSemana, false);
                 HORARIOS_LIMITES = configs.horariosLimites || HORARIOS_LIMITES;
                 DATAS_BLOQUEADAS = normalizarDatasConfiguracao(configs.datasBloqueadas);
                 DATAS_LIBERADAS = normalizarDatasConfiguracao(configs.datasLiberadas);
@@ -779,6 +781,7 @@ const getConfigs = async (caller = 'unknown') => {
                     permitirDisputa: PERMITIR_DISPUTA,
                     unificarEspacos: UNIFICAR_ESPACOS,
                     somenteFinaisDeSemana: SOMENTE_FINSEMANA,
+                    bloquearManhaFimDeSemana: BLOQUEAR_MANHA_FIMDESEMANA,
                     horariosLimites: HORARIOS_LIMITES,
                     datasBloqueadas: DATAS_BLOQUEADAS,
                     datasLiberadas: DATAS_LIBERADAS,
@@ -808,6 +811,7 @@ const getConfigs = async (caller = 'unknown') => {
         permitirDisputa: PERMITIR_DISPUTA,
         unificarEspacos: UNIFICAR_ESPACOS,
         somenteFinaisDeSemana: SOMENTE_FINSEMANA,
+        bloquearManhaFimDeSemana: BLOQUEAR_MANHA_FIMDESEMANA,
         horariosLimites: HORARIOS_LIMITES,
         datasBloqueadas: DATAS_BLOQUEADAS,
                     datasLiberadas: DATAS_LIBERADAS,
@@ -858,6 +862,9 @@ const saveConfigs = async (configs) => {
         }
         if (configs.somenteFinaisDeSemana !== undefined) {
             SOMENTE_FINSEMANA = configs.somenteFinaisDeSemana;
+        }
+        if (configs.bloquearManhaFimDeSemana !== undefined) {
+            BLOQUEAR_MANHA_FIMDESEMANA = normalizarBooleano(configs.bloquearManhaFimDeSemana, false);
         }
         if (configs.horariosLimites) {
             HORARIOS_LIMITES = configs.horariosLimites;
@@ -916,6 +923,7 @@ const saveConfigs = async (configs) => {
                 permitirDisputa: PERMITIR_DISPUTA,
                 unificarEspacos: UNIFICAR_ESPACOS,
                 somenteFinaisDeSemana: SOMENTE_FINSEMANA,
+                bloquearManhaFimDeSemana: BLOQUEAR_MANHA_FIMDESEMANA,
                 horariosLimites: HORARIOS_LIMITES,
                 datasBloqueadas: DATAS_BLOQUEADAS,
                     datasLiberadas: DATAS_LIBERADAS,
@@ -1107,7 +1115,7 @@ app.get('/api/config', async (req, res) => {
 
 // Rota para salvar configurações (administrativa)
 app.post('/api/admin/config', async (req, res) => {
-    const { spreadsheetId, formsLink, permitirDisputa, unificarEspacos, somenteFinaisDeSemana, horariosLimites, datasBloqueadas, datasLiberadas, tituloPaginaAgendamento, modoInscricao, modoInscricaoEmergencia, botoesHome, mensagemBotoesDesativados, mostrarBotoesDesativados, mensagemDivulgacao, avaliacoesNecessarias, avaliacoesNecessariasModo, responsavelTermoNome } = req.body;
+    const { spreadsheetId, formsLink, permitirDisputa, unificarEspacos, somenteFinaisDeSemana, bloquearManhaFimDeSemana, horariosLimites, datasBloqueadas, datasLiberadas, tituloPaginaAgendamento, modoInscricao, modoInscricaoEmergencia, botoesHome, mensagemBotoesDesativados, mostrarBotoesDesativados, mensagemDivulgacao, avaliacoesNecessarias, avaliacoesNecessariasModo, responsavelTermoNome } = req.body;
     // PermitirDisputa pode ser booleano, então verificamos se é undefined
     if (!spreadsheetId || !formsLink) {
         return res.status(400).json({ error: 'Campos obrigatórios ausentes' });
@@ -1115,7 +1123,7 @@ app.post('/api/admin/config', async (req, res) => {
     if (modoInscricao === 'duas-etapas' && String(modoInscricaoEmergencia || '').trim() !== MODO_2_ETAPAS_CHAVE_EMERGENCIA) {
         return res.status(403).json({ success: false, error: 'O modo de 2 etapas está bloqueado. Informe a chave de emergência autorizada.' });
     }
-    const success = await saveConfigs({ spreadsheetId, formsLink, permitirDisputa, unificarEspacos, somenteFinaisDeSemana, horariosLimites, datasBloqueadas, datasLiberadas, tituloPaginaAgendamento, modoInscricao, modoInscricaoEmergencia, botoesHome, mensagemBotoesDesativados, mostrarBotoesDesativados, mensagemDivulgacao, avaliacoesNecessarias, avaliacoesNecessariasModo, responsavelTermoNome });
+    const success = await saveConfigs({ spreadsheetId, formsLink, permitirDisputa, unificarEspacos, somenteFinaisDeSemana, bloquearManhaFimDeSemana, horariosLimites, datasBloqueadas, datasLiberadas, tituloPaginaAgendamento, modoInscricao, modoInscricaoEmergencia, botoesHome, mensagemBotoesDesativados, mostrarBotoesDesativados, mensagemDivulgacao, avaliacoesNecessarias, avaliacoesNecessariasModo, responsavelTermoNome });
     if (!success) return res.status(500).json({ success: false, error: 'Falha ao persistir no Redis. Verifique as credenciais UPSTASH.' });
     res.json({ success });
 });
@@ -3278,7 +3286,7 @@ app.post('/api/agendar', async (req, res) => {
         }
         const localKey = (local || 'teatro').toLowerCase();
 
-        const erroRegraCronograma = validateScheduleRules(etapas, SOMENTE_FINSEMANA, DATAS_LIBERADAS, DATAS_BLOQUEADAS);
+        const erroRegraCronograma = validateScheduleRules(etapas, SOMENTE_FINSEMANA, DATAS_LIBERADAS, DATAS_BLOQUEADAS, BLOQUEAR_MANHA_FIMDESEMANA);
         if (erroRegraCronograma) return res.status(400).json({ error: erroRegraCronograma });
 
         // Horários oficializados nunca voltam a disputar, mesmo com a disputa
@@ -3432,7 +3440,7 @@ app.post('/api/finalizar-inscricao-teste', async (req, res) => {
         if (!agendamento) return res.status(404).json({ error: 'Inscrição inicial não encontrada.' });
 
         const etapasParaFinalizar = dados.etapas || agendamento.etapas;
-        const erroRegraCronograma = validateScheduleRules(etapasParaFinalizar, SOMENTE_FINSEMANA, DATAS_LIBERADAS, DATAS_BLOQUEADAS);
+        const erroRegraCronograma = validateScheduleRules(etapasParaFinalizar, SOMENTE_FINSEMANA, DATAS_LIBERADAS, DATAS_BLOQUEADAS, BLOQUEAR_MANHA_FIMDESEMANA);
         if (erroRegraCronograma) return res.status(400).json({ error: erroRegraCronograma });
 
         const segundaEtapaTeste = {
