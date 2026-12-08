@@ -136,6 +136,13 @@
         .criteria-tab-card .drawer-criterion{margin-bottom:10px}
         .criteria-tab-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
         .criteria-tab-block{font-size:12px;color:#475569;margin:2px 0 8px}
+        .criteria-block-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+        .criteria-block-row select{flex:1;min-width:0}
+        .criteria-block-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#64748b;cursor:pointer}
+        .criteria-block-remove-btn:hover{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
+        .criteria-add-block-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px dashed #93c5fd;border-radius:7px;background:#eff6ff;color:#1d4ed8;font-size:12px;font-weight:700;cursor:pointer}
+        .criteria-add-block-btn:hover:not(:disabled){background:#dbeafe}
+        .criteria-add-block-btn:disabled{opacity:.45;cursor:not-allowed}
         .criteria-tab-order-btns{display:inline-flex;align-items:center;gap:6px}
         .criteria-move-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1e293b;font-size:12px;font-weight:700;cursor:pointer}
         .criteria-move-btn:hover:not(:disabled){background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
@@ -542,10 +549,32 @@ function setEditingCriterionTexto(value) {
     editingCriterionTexto = String(value ?? '');
 }
 
-let editingCriterionBloco = '';
-function setEditingCriterionBloco(value) {
+let editingCriterionBlocos = [];
+function obterBlocosEdicaoCriterio() {
+    return editingCriterionBlocos.length ? editingCriterionBlocos : [''];
+}
+
+function setEditingCriterionBloco(indice, value) {
     const bloco = String(value || '');
-    editingCriterionBloco = BLOCOS_DADOS_CRITERIO.some(b => b.id === bloco) ? bloco : '';
+    if (bloco && !BLOCOS_DADOS_CRITERIO.some(b => b.id === bloco)) return;
+    const linhas = obterBlocosEdicaoCriterio().slice();
+    linhas[indice] = bloco;
+    editingCriterionBlocos = linhas;
+    renderAvaliacaoList();
+}
+
+function adicionarBlocoCriterio() {
+    if (viewerCanDeleteInscricoes !== true) return;
+    const escolhidos = new Set(editingCriterionBlocos.filter(Boolean));
+    if (escolhidos.size >= BLOCOS_DADOS_CRITERIO.length) return;
+    editingCriterionBlocos = [...obterBlocosEdicaoCriterio(), ''];
+    renderAvaliacaoList();
+}
+
+function removerLinhaBlocoCriterio(indice) {
+    if (viewerCanDeleteInscricoes !== true) return;
+    editingCriterionBlocos = obterBlocosEdicaoCriterio().filter((_, i) => i !== indice);
+    renderAvaliacaoList();
 }
 
 function ehCriterioCustomizado(criterionKey) {
@@ -2465,7 +2494,7 @@ function resetarEstadosRubrica() {
     editingCriterionTitleKey = null;
     savingCriterionTitleKey = null;
     editingCriterionTexto = '';
-    editingCriterionBloco = '';
+    editingCriterionBlocos = [];
 }
 
 function obterTituloCriterio(criterionKey) {
@@ -2498,13 +2527,13 @@ const BLOCOS_DADOS_CRITERIO = [
     { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
 ];
 
-function obterBlocoCriterio(criterionKey) {
+function obterBlocosCriterio(criterionKey) {
     if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
         const encontrado = (Array.isArray(customCriteria) ? customCriteria : []).find(c => c.key === criterionKey);
-        const bloco = String(encontrado?.bloco || '');
-        return BLOCOS_DADOS_CRITERIO.some(b => b.id === bloco) ? bloco : '';
+        const lista = Array.isArray(encontrado?.blocos) ? encontrado.blocos : (encontrado?.bloco ? [encontrado.bloco] : []);
+        return [...new Set(lista.map(b => String(b || '')).filter(b => BLOCOS_DADOS_CRITERIO.some(x => x.id === b)))];
     }
-    return '';
+    return [];
 }
 
 function renderBlocoDadosCriterio(bloco, item) {
@@ -2580,19 +2609,31 @@ function renderCriteriosTab() {
             ${ordem.map((key, index) => {
                 const primeiro = index === 0;
                 const ultimo = index === ordem.length - 1;
-                const blocoAtual = ehCriterioCustomizado(key) ? obterBlocoCriterio(key) : '';
-                const tituloBlocoAtual = blocoAtual ? (BLOCOS_DADOS_CRITERIO.find(b => b.id === blocoAtual)?.titulo || '') : '';
+                const blocosAtuais = ehCriterioCustomizado(key) ? obterBlocosCriterio(key) : [];
+                const titulosBlocosAtuais = blocosAtuais.map(id => BLOCOS_DADOS_CRITERIO.find(b => b.id === id)?.titulo || '').filter(Boolean);
+                const linhasBlocosEdicao = obterBlocosEdicaoCriterio();
+                const todosBlocosEscolhidos = new Set(editingCriterionBlocos.filter(Boolean)).size >= BLOCOS_DADOS_CRITERIO.length;
                 return `<div class="criteria-tab-card drawer-criterion-step" data-criterion-key="${escapeAttr(key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(key)}')">
                     ${renderCriterionHeader(key)}
-                    ${blocoAtual && editingCriterionTitleKey !== key ? `<div class="criteria-tab-block">Bloco de dados: ${escapeHtml(tituloBlocoAtual)}</div>` : ''}
+                    ${blocosAtuais.length && editingCriterionTitleKey !== key ? `<div class="criteria-tab-block">Bloco${blocosAtuais.length > 1 ? 's' : ''} de dados: ${escapeHtml(titulosBlocosAtuais.join(', '))}</div>` : ''}
                     ${ehCriterioCustomizado(key) && editingCriterionTitleKey === key ? `<div class="drawer-criterion-notes">
                         <label class="drawer-criterion-notes-label" for="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}">Texto do critério</label>
                         <textarea class="drawer-criterion-notes-input" id="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}" placeholder="Digite o texto deste critério..." oninput="setEditingCriterionTexto(this.value)">${escapeHtml(editingCriterionTexto)}</textarea>
-                        <label class="drawer-criterion-notes-label" for="criterionBlocoSelect-${escapeAttr(obterSufixoRubrica(key))}">Bloco de dados</label>
-                        <select class="drawer-criterion-notes-input" id="criterionBlocoSelect-${escapeAttr(obterSufixoRubrica(key))}" onchange="setEditingCriterionBloco(this.value)">
-                            <option value=""${!editingCriterionBloco ? ' selected' : ''}>Nenhum</option>
-                            ${BLOCOS_DADOS_CRITERIO.map(b => `<option value="${escapeAttr(b.id)}"${editingCriterionBloco === b.id ? ' selected' : ''}>${escapeHtml(b.titulo)}</option>`).join('')}
-                        </select>
+                        <span class="drawer-criterion-notes-label">Blocos de dados</span>
+                        ${linhasBlocosEdicao.map((blocoAtual, indiceBloco) => {
+                            const escolhidos = editingCriterionBlocos.filter(Boolean);
+                            return `<div class="criteria-block-row">
+                                <select class="drawer-criterion-notes-input" id="criterionBlocoSelect-${escapeAttr(obterSufixoRubrica(key))}-${indiceBloco}" onchange="setEditingCriterionBloco(${indiceBloco}, this.value)">
+                                    <option value=""${!blocoAtual ? ' selected' : ''}>Nenhum</option>
+                                    ${BLOCOS_DADOS_CRITERIO.map(b => {
+                                        const emUso = escolhidos.includes(b.id) && blocoAtual !== b.id;
+                                        return `<option value="${escapeAttr(b.id)}"${blocoAtual === b.id ? ' selected' : ''}${emUso ? ' disabled' : ''}>${escapeHtml(b.titulo)}</option>`;
+                                    }).join('')}
+                                </select>
+                                <button type="button" class="criteria-block-remove-btn" onclick="removerLinhaBlocoCriterio(${indiceBloco})" title="Remover este bloco" aria-label="Remover este bloco"><i class="fas fa-times"></i></button>
+                            </div>`;
+                        }).join('')}
+                        <button type="button" class="criteria-add-block-btn" onclick="adicionarBlocoCriterio()" ${todosBlocosEscolhidos ? 'disabled' : ''} title="Adicionar outro bloco de dados"><i class="fas fa-plus"></i> Adicionar bloco</button>
                     </div>` : ''}
                     <div class="criteria-tab-controls">
                         <div class="criteria-tab-order-btns">
@@ -2626,10 +2667,10 @@ async function moverCriterioNaOrdem(criterionKey, delta) {
 
 function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao = false, item = null) {
     const textoFixo = obterTextoCriterio(key);
-    const blocoHtml = renderBlocoDadosCriterio(obterBlocoCriterio(key), item);
+    const blocosHtml = obterBlocosCriterio(key).map(bloco => renderBlocoDadosCriterio(bloco, item)).join('');
     return renderEtapaAvaliacao(existingScores, key, `
         ${renderCriterionHeader(key)}
-        ${blocoHtml}
+        ${blocosHtml}
         ${textoFixo ? `<div class="drawer-criterion-notes">
             <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
             <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
@@ -2780,7 +2821,7 @@ async function adicionarCriterioCustomizado() {
         if (data.criterion?.key) {
             editingCriterionTitleKey = data.criterion.key;
             editingCriterionTexto = '';
-            editingCriterionBloco = '';
+            editingCriterionBlocos = [];
             obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
         }
         alternarAbaAvaliador('criterios');
@@ -2828,7 +2869,7 @@ async function removerCriterioCustomizado(criterionKey) {
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
-            editingCriterionBloco = '';
+            editingCriterionBlocos = [];
         }
         renderAvaliacaoList();
     } catch (error) {
@@ -2883,7 +2924,7 @@ async function removerCriterioPadrao(criterionKey) {
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
-            editingCriterionBloco = '';
+            editingCriterionBlocos = [];
         }
         renderAvaliacaoList();
     } catch (error) {
@@ -2895,7 +2936,7 @@ function iniciarEdicaoTituloCriterio(criterionKey) {
     if (viewerCanDeleteInscricoes !== true) return;
     editingCriterionTitleKey = criterionKey;
     editingCriterionTexto = obterTextoCriterio(criterionKey);
-    editingCriterionBloco = obterBlocoCriterio(criterionKey);
+    editingCriterionBlocos = obterBlocosCriterio(criterionKey);
     renderAvaliacaoList();
     const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
     if (input) {
@@ -2909,7 +2950,7 @@ function cancelarEdicaoTituloCriterio() {
     if (savingCriterionTitleKey) return;
     editingCriterionTitleKey = null;
     editingCriterionTexto = '';
-    editingCriterionBloco = '';
+    editingCriterionBlocos = [];
     renderAvaliacaoList();
 }
 
@@ -2939,7 +2980,9 @@ async function salvarTituloCriterio(criterionKey) {
         const body = { key: criterionKey, title: novoTitulo };
         if (ehCriterioCustomizado(criterionKey)) {
             body.texto = editingCriterionTexto;
-            body.bloco = editingCriterionBloco;
+            const blocosSalvar = [...new Set(editingCriterionBlocos.filter(Boolean))];
+            body.blocos = blocosSalvar;
+            body.bloco = blocosSalvar[0] || '';
         }
         const response = await fetch(endpoint, {
             method: 'PATCH',
@@ -2956,7 +2999,7 @@ async function salvarTituloCriterio(criterionKey) {
             viewerCanDeleteInscricoes = false;
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
-            editingCriterionBloco = '';
+            editingCriterionBlocos = [];
             savingCriterionTitleKey = null;
             renderAvaliacaoList();
             alert(data.error || 'Sem permissão para editar os títulos dos critérios.');
@@ -2969,7 +3012,11 @@ async function salvarTituloCriterio(criterionKey) {
             if (Array.isArray(data.criteria)) {
                 customCriteria = data.criteria;
             } else {
-                customCriteria = customCriteria.map(c => (c.key === criterionKey ? { ...c, title: novoTitulo, texto: editingCriterionTexto, bloco: editingCriterionBloco } : c));
+                customCriteria = customCriteria.map(c => {
+                    if (c.key !== criterionKey) return c;
+                    const blocosSalvar = [...new Set(editingCriterionBlocos.filter(Boolean))];
+                    return { ...c, title: novoTitulo, texto: editingCriterionTexto, bloco: blocosSalvar[0] || '', blocos: blocosSalvar };
+                });
             }
         } else if (data.titles && typeof data.titles === 'object') {
             criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data.titles };
@@ -2978,7 +3025,7 @@ async function salvarTituloCriterio(criterionKey) {
         }
         editingCriterionTitleKey = null;
         editingCriterionTexto = '';
-        editingCriterionBloco = '';
+        editingCriterionBlocos = [];
     } catch (error) {
         alert(error.message || 'Erro ao salvar o título do critério.');
     } finally {

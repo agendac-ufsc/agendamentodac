@@ -654,7 +654,7 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             removedCriteria: [],
             editingCriterionTitleKey: null,
             editingCriterionTexto: '',
-            editingCriterionBloco: '',
+            editingCriterionBlocos: [],
             BLOCOS_DADOS_CRITERIO: [
                 { id: 'destaque', titulo: 'Área/segmento e finalidade' },
                 { id: 'viabilidade', titulo: 'Local e sinopse' },
@@ -688,7 +688,8 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             extractFunction('obterOrdemCriterios'),
             extractFunction('obterSufixoRubrica'),
             extractFunction('obterTituloCriterio'),
-            extractFunction('obterBlocoCriterio'),
+            extractFunction('obterBlocosCriterio'),
+            extractFunction('obterBlocosEdicaoCriterio'),
             extractFunction('renderCriterionHeader'),
             extractFunction('renderCriteriosTab')
         ].join('\n');
@@ -725,6 +726,11 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlComBloco, /Bloco de dados: Área\/segmento e finalidade/);
     assert.doesNotMatch(htmlComBloco, /\(dados do 8\.1/);
 
+    const htmlComBlocos = runTabRender(true, {
+        customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', blocos: ['destaque', 'viabilidade'] }]
+    });
+    assert.match(htmlComBlocos, /Blocos de dados: Área\/segmento e finalidade, Local e sinopse/);
+
     const htmlEditando = runTabRender(true, {
         editingCriterionTitleKey: '__nivel_avaliacao_custom_1',
         editingCriterionTexto: 'Texto fixo do critério'
@@ -733,16 +739,22 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlEditando, /criterionTextoInput-/);
     assert.match(htmlEditando, /Texto fixo do critério/);
     assert.match(htmlEditando, /setEditingCriterionTexto/);
-    assert.match(htmlEditando, /Bloco de dados/);
+    assert.match(htmlEditando, /Blocos de dados/);
     assert.match(htmlEditando, /criterionBlocoSelect-/);
     assert.match(htmlEditando, /Documentos e uploads/);
     assert.doesNotMatch(htmlEditando, /\(dados do 8\.1/);
     assert.match(htmlEditando, /setEditingCriterionBloco/);
+    assert.match(htmlEditando, /Adicionar bloco/);
+    assert.match(htmlEditando, /adicionarBlocoCriterio/);
+    assert.match(htmlEditando, /removerLinhaBlocoCriterio/);
 });
 
-test('critério novo pode exibir um bloco de dados da inscrição', () => {
+test('critério novo pode exibir um ou mais blocos de dados da inscrição', () => {
     const context = {
-        customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', bloco: 'destaque' }],
+        customCriteria: [
+            { key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', blocos: ['destaque', 'viabilidade'] },
+            { key: '__nivel_avaliacao_custom_2', title: 'Critério Antigo', texto: '', bloco: 'documentos' }
+        ],
         BLOCOS_DADOS_CRITERIO: [
             { id: 'destaque', titulo: 'Área/segmento e finalidade' },
             { id: 'viabilidade', titulo: 'Local e sinopse' },
@@ -764,13 +776,14 @@ test('critério novo pode exibir um bloco de dados da inscrição', () => {
         RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_'
     };
     const source = [
-        extractFunction('obterBlocoCriterio'),
+        extractFunction('obterBlocosCriterio'),
         extractFunction('renderBlocoDadosCriterio')
     ].join('\n');
-    const helpers = vm.runInNewContext(`${source}\n({ obterBlocoCriterio, renderBlocoDadosCriterio })`, context);
+    const helpers = vm.runInNewContext(`${source}\n({ obterBlocosCriterio, renderBlocoDadosCriterio })`, context);
 
-    assert.equal(helpers.obterBlocoCriterio('__nivel_avaliacao_custom_1'), 'destaque');
-    assert.equal(helpers.obterBlocoCriterio('__nivel_avaliacao'), '');
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao_custom_1').join(','), 'destaque,viabilidade');
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao_custom_2').join(','), 'documentos');
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao').join(','), '');
 
     const htmlBloco = helpers.renderBlocoDadosCriterio('destaque', {});
     assert.match(htmlBloco, /Área\/segmento/);
@@ -819,7 +832,7 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             extractFunction('obterSufixoRubrica'),
             extractFunction('obterTituloCriterio'),
             extractFunction('obterTextoCriterio'),
-            extractFunction('obterBlocoCriterio'),
+            extractFunction('obterBlocosCriterio'),
             extractFunction('renderBlocoDadosCriterio'),
             extractFunction('renderAddCriterionBar'),
             extractFunction('renderCriterionHeader'),
