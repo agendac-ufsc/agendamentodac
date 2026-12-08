@@ -134,6 +134,7 @@
         .criteria-tab-card{border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#fff}
         .criteria-tab-card .drawer-criterion{margin-bottom:10px}
         .criteria-tab-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+        .criteria-tab-block{font-size:12px;color:#475569;margin:2px 0 8px}
         .criteria-tab-order-btns{display:inline-flex;align-items:center;gap:6px}
         .criteria-move-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1e293b;font-size:12px;font-weight:700;cursor:pointer}
         .criteria-move-btn:hover:not(:disabled){background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
@@ -538,6 +539,12 @@ let savingCriterionTitleKey = null;
 let editingCriterionTexto = '';
 function setEditingCriterionTexto(value) {
     editingCriterionTexto = String(value ?? '');
+}
+
+let editingCriterionBloco = '';
+function setEditingCriterionBloco(value) {
+    const bloco = String(value || '');
+    editingCriterionBloco = BLOCOS_DADOS_CRITERIO.some(b => b.id === bloco) ? bloco : '';
 }
 
 function ehCriterioCustomizado(criterionKey) {
@@ -2262,7 +2269,7 @@ function renderDrawerContent(item, existingScores = {}) {
         ${mostrarRubricas ? `
         ${obterOrdemCriterios().map(key => {
             if (ehCriterioCustomizado(key)) {
-                return renderCustomCriterionItem(key, existingScores, correcaoReprovacao);
+                return renderCustomCriterionItem(key, existingScores, correcaoReprovacao, item);
             }
             if (key === RUBRICA_NIVEL_ID) {
                 return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID, `
@@ -2457,6 +2464,7 @@ function resetarEstadosRubrica() {
     editingCriterionTitleKey = null;
     savingCriterionTitleKey = null;
     editingCriterionTexto = '';
+    editingCriterionBloco = '';
 }
 
 function obterTituloCriterio(criterionKey) {
@@ -2475,6 +2483,50 @@ function obterTextoCriterio(criterionKey) {
         return String(encontrado?.texto || '');
     }
     return '';
+}
+
+// Blocos de dados da inscrição que um critério novo pode exibir. Cada bloco
+// é o mesmo conjunto de dados que um critério padrão mostra — os dados
+// continuam na inscrição, o critério só escolhe mostrá-los de novo.
+const BLOCOS_DADOS_CRITERIO = [
+    { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
+    { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
+    { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
+    { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
+    { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
+    { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+];
+
+function obterBlocoCriterio(criterionKey) {
+    if (typeof ehCriterioCustomizado === 'function' && ehCriterioCustomizado(criterionKey)) {
+        const encontrado = (Array.isArray(customCriteria) ? customCriteria : []).find(c => c.key === criterionKey);
+        const bloco = String(encontrado?.bloco || '');
+        return BLOCOS_DADOS_CRITERIO.some(b => b.id === bloco) ? bloco : '';
+    }
+    return '';
+}
+
+function renderBlocoDadosCriterio(bloco, item) {
+    if (!bloco) return '';
+    if (bloco === 'documentos') {
+        const conteudo = renderDocumentosDrawer(item, DOCUMENTOS_ITEM_813, '');
+        return conteudo ? `<div class="drawer-section">${conteudo}</div>` : '';
+    }
+    const obterDados = {
+        destaque: obterDadosDestaqueDrawer,
+        viabilidade: obterDadosViabilidadeDrawer,
+        relevancia: obterDadosRelevanciaDrawer,
+        gratuidade: obterDadosGratuidadeDrawer,
+        acessibilidade: obterDadosAcessibilidadeDrawer
+    }[bloco];
+    if (typeof obterDados !== 'function') return '';
+    const dados = obterDados(item);
+    if (!Array.isArray(dados) || !dados.length) return '';
+    return `<div class="drawer-section">
+        <div class="drawer-grid">
+            ${dados.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
+        </div>
+    </div>`;
 }
 
 function renderAddCriterionBar() {
@@ -2527,11 +2579,19 @@ function renderCriteriosTab() {
             ${ordem.map((key, index) => {
                 const primeiro = index === 0;
                 const ultimo = index === ordem.length - 1;
+                const blocoAtual = ehCriterioCustomizado(key) ? obterBlocoCriterio(key) : '';
+                const tituloBlocoAtual = blocoAtual ? (BLOCOS_DADOS_CRITERIO.find(b => b.id === blocoAtual)?.titulo || '') : '';
                 return `<div class="criteria-tab-card drawer-criterion-step" data-criterion-key="${escapeAttr(key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(key)}')">
                     ${renderCriterionHeader(key)}
+                    ${blocoAtual && editingCriterionTitleKey !== key ? `<div class="criteria-tab-block">Bloco de dados: ${escapeHtml(tituloBlocoAtual)}</div>` : ''}
                     ${ehCriterioCustomizado(key) && editingCriterionTitleKey === key ? `<div class="drawer-criterion-notes">
                         <label class="drawer-criterion-notes-label" for="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}">Texto do critério</label>
                         <textarea class="drawer-criterion-notes-input" id="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}" placeholder="Digite o texto deste critério..." oninput="setEditingCriterionTexto(this.value)">${escapeHtml(editingCriterionTexto)}</textarea>
+                        <label class="drawer-criterion-notes-label" for="criterionBlocoSelect-${escapeAttr(obterSufixoRubrica(key))}">Bloco de dados</label>
+                        <select class="drawer-criterion-notes-input" id="criterionBlocoSelect-${escapeAttr(obterSufixoRubrica(key))}" onchange="setEditingCriterionBloco(this.value)">
+                            <option value=""${!editingCriterionBloco ? ' selected' : ''}>Nenhum</option>
+                            ${BLOCOS_DADOS_CRITERIO.map(b => `<option value="${escapeAttr(b.id)}"${editingCriterionBloco === b.id ? ' selected' : ''}>${escapeHtml(b.titulo)}</option>`).join('')}
+                        </select>
                     </div>` : ''}
                     <div class="criteria-tab-controls">
                         <div class="criteria-tab-order-btns">
@@ -2563,10 +2623,12 @@ async function moverCriterioNaOrdem(criterionKey, delta) {
     await salvarOrdemCriterios(novaOrdem);
 }
 
-function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao = false) {
+function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao = false, item = null) {
     const textoFixo = obterTextoCriterio(key);
+    const blocoHtml = renderBlocoDadosCriterio(obterBlocoCriterio(key), item);
     return renderEtapaAvaliacao(existingScores, key, `
         ${renderCriterionHeader(key)}
+        ${blocoHtml}
         ${textoFixo ? `<div class="drawer-criterion-notes">
             <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
             <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
@@ -2575,9 +2637,9 @@ function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao 
     `, correcaoReprovacao);
 }
 
-function renderCustomCriteriaSection(existingScores = {}, correcaoReprovacao = false) {
+function renderCustomCriteriaSection(existingScores = {}, correcaoReprovacao = false, item = null) {
     if (!Array.isArray(customCriteria) || !customCriteria.length) return '';
-    return customCriteria.map(criterio => renderCustomCriterionItem(criterio.key, existingScores, correcaoReprovacao)).join('');
+    return customCriteria.map(criterio => renderCustomCriterionItem(criterio.key, existingScores, correcaoReprovacao, item)).join('');
 }
 
 function renderCriterionHeader(criterionKey) {
@@ -2717,6 +2779,7 @@ async function adicionarCriterioCustomizado() {
         if (data.criterion?.key) {
             editingCriterionTitleKey = data.criterion.key;
             editingCriterionTexto = '';
+            editingCriterionBloco = '';
             obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
         }
         alternarAbaAvaliador('criterios');
@@ -2764,6 +2827,7 @@ async function removerCriterioCustomizado(criterionKey) {
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
+            editingCriterionBloco = '';
         }
         renderAvaliacaoList();
     } catch (error) {
@@ -2818,6 +2882,7 @@ async function removerCriterioPadrao(criterionKey) {
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
+            editingCriterionBloco = '';
         }
         renderAvaliacaoList();
     } catch (error) {
@@ -2829,6 +2894,7 @@ function iniciarEdicaoTituloCriterio(criterionKey) {
     if (viewerCanDeleteInscricoes !== true) return;
     editingCriterionTitleKey = criterionKey;
     editingCriterionTexto = obterTextoCriterio(criterionKey);
+    editingCriterionBloco = obterBlocoCriterio(criterionKey);
     renderAvaliacaoList();
     const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
     if (input) {
@@ -2842,6 +2908,7 @@ function cancelarEdicaoTituloCriterio() {
     if (savingCriterionTitleKey) return;
     editingCriterionTitleKey = null;
     editingCriterionTexto = '';
+    editingCriterionBloco = '';
     renderAvaliacaoList();
 }
 
@@ -2869,7 +2936,10 @@ async function salvarTituloCriterio(criterionKey) {
     try {
         const endpoint = ehCriterioCustomizado(criterionKey) ? '/api/criteria/custom' : '/api/criteria/titles';
         const body = { key: criterionKey, title: novoTitulo };
-        if (ehCriterioCustomizado(criterionKey)) body.texto = editingCriterionTexto;
+        if (ehCriterioCustomizado(criterionKey)) {
+            body.texto = editingCriterionTexto;
+            body.bloco = editingCriterionBloco;
+        }
         const response = await fetch(endpoint, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -2885,6 +2955,7 @@ async function salvarTituloCriterio(criterionKey) {
             viewerCanDeleteInscricoes = false;
             editingCriterionTitleKey = null;
             editingCriterionTexto = '';
+            editingCriterionBloco = '';
             savingCriterionTitleKey = null;
             renderAvaliacaoList();
             alert(data.error || 'Sem permissão para editar os títulos dos critérios.');
@@ -2897,7 +2968,7 @@ async function salvarTituloCriterio(criterionKey) {
             if (Array.isArray(data.criteria)) {
                 customCriteria = data.criteria;
             } else {
-                customCriteria = customCriteria.map(c => (c.key === criterionKey ? { ...c, title: novoTitulo } : c));
+                customCriteria = customCriteria.map(c => (c.key === criterionKey ? { ...c, title: novoTitulo, texto: editingCriterionTexto, bloco: editingCriterionBloco } : c));
             }
         } else if (data.titles && typeof data.titles === 'object') {
             criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data.titles };
@@ -2906,6 +2977,7 @@ async function salvarTituloCriterio(criterionKey) {
         }
         editingCriterionTitleKey = null;
         editingCriterionTexto = '';
+        editingCriterionBloco = '';
     } catch (error) {
         alert(error.message || 'Erro ao salvar o título do critério.');
     } finally {

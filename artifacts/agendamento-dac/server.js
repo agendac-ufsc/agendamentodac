@@ -6290,6 +6290,9 @@ app.patch('/api/criteria/titles', async (req, res) => {
 
 const RUBRICA_CUSTOM_KEY = 'rubrica_criterios_extras';
 const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
+// Blocos de dados da inscrição que um critério novo pode exibir. Cada bloco
+// é o mesmo conjunto de dados que um critério padrão mostra (8.1.1 a 8.1.8).
+const BLOCOS_DADOS_CRITERIO_IDS = ['destaque', 'viabilidade', 'documentos', 'relevancia', 'gratuidade', 'acessibilidade'];
 
 function normalizarCriteriosCustomizados(raw) {
     const parsed = parseRedisValue(raw);
@@ -6300,10 +6303,11 @@ function normalizarCriteriosCustomizados(raw) {
         const key = String(item?.key || '').trim();
         const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 500) : '';
         const texto = typeof item?.texto === 'string' ? item.texto.trim().slice(0, 2000) : '';
+        const bloco = typeof item?.bloco === 'string' && BLOCOS_DADOS_CRITERIO_IDS.includes(item.bloco.trim()) ? item.bloco.trim() : '';
         if (!key.startsWith(RUBRICA_CUSTOM_PREFIX) || !/^[a-zA-Z0-9_]+$/.test(key)) continue;
         if (!title || vistos.has(key)) continue;
         vistos.add(key);
-        resultado.push({ key, title, texto });
+        resultado.push({ key, title, texto, bloco });
     }
     return resultado;
 }
@@ -6351,10 +6355,11 @@ app.post('/api/criteria/custom', async (req, res) => {
         ? req.body.title.trim().slice(0, 500)
         : 'Novo critério';
     const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 2000) : '';
+    const bloco = typeof req.body?.bloco === 'string' && BLOCOS_DADOS_CRITERIO_IDS.includes(req.body.bloco.trim()) ? req.body.bloco.trim() : '';
     try {
         const atuais = normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY));
         const key = `${RUBRICA_CUSTOM_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const novo = { key, title, texto };
+        const novo = { key, title, texto, bloco };
         const atualizados = [...atuais, novo];
         await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
         console.info(`[Avaliações] Critério customizado ${key} criado por ${evaluator.email}.`);
@@ -6372,6 +6377,7 @@ app.patch('/api/criteria/custom', async (req, res) => {
     const key = String(req.body?.key || '').trim();
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 500) : '';
     const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 2000) : undefined;
+    const bloco = typeof req.body?.bloco === 'string' ? (BLOCOS_DADOS_CRITERIO_IDS.includes(req.body.bloco.trim()) ? req.body.bloco.trim() : '') : undefined;
     if (!key.startsWith(RUBRICA_CUSTOM_PREFIX)) {
         return res.status(400).json({ success: false, error: 'Critério inválido.' });
     }
@@ -6384,7 +6390,7 @@ app.patch('/api/criteria/custom', async (req, res) => {
         if (idx < 0) {
             return res.status(404).json({ success: false, error: 'Critério não encontrado.' });
         }
-        const atualizados = atuais.map((c, i) => (i === idx ? { ...c, title, ...(texto !== undefined ? { texto } : {}) } : c));
+        const atualizados = atuais.map((c, i) => (i === idx ? { ...c, title, ...(texto !== undefined ? { texto } : {}), ...(bloco !== undefined ? { bloco } : {}) } : c));
         await redis.set(RUBRICA_CUSTOM_KEY, atualizados);
         console.info(`[Avaliações] Critério customizado ${key} atualizado por ${evaluator.email}.`);
         return res.json({ success: true, criteria: atualizados });

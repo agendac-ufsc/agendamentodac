@@ -653,6 +653,15 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             removedCriteria: [],
             editingCriterionTitleKey: null,
             editingCriterionTexto: '',
+            editingCriterionBloco: '',
+            BLOCOS_DADOS_CRITERIO: [
+                { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
+                { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
+                { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
+                { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
+                { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
+                { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+            ],
             savingCriterionTitleKey: null,
             CHAVES_RUBRICA_NIVEIS: ['__nivel_avaliacao', '__nivel_avaliacao_812'],
             RUBRICA_NIVEL_ID: '__nivel_avaliacao',
@@ -678,6 +687,7 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             extractFunction('obterOrdemCriterios'),
             extractFunction('obterSufixoRubrica'),
             extractFunction('obterTituloCriterio'),
+            extractFunction('obterBlocoCriterio'),
             extractFunction('renderCriterionHeader'),
             extractFunction('renderCriteriosTab')
         ].join('\n');
@@ -708,6 +718,11 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlSemRemovido, /8\.1\.1 Título padrão/);
     assert.doesNotMatch(htmlAutorizado, /Clique aqui para avaliar/);
 
+    const htmlComBloco = runTabRender(true, {
+        customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', bloco: 'destaque' }]
+    });
+    assert.match(htmlComBloco, /Bloco de dados: Área\/segmento e finalidade \(dados do 8\.1\.1\)/);
+
     const htmlEditando = runTabRender(true, {
         editingCriterionTitleKey: '__nivel_avaliacao_custom_1',
         editingCriterionTexto: 'Texto fixo do critério'
@@ -716,6 +731,54 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     assert.match(htmlEditando, /criterionTextoInput-/);
     assert.match(htmlEditando, /Texto fixo do critério/);
     assert.match(htmlEditando, /setEditingCriterionTexto/);
+    assert.match(htmlEditando, /Bloco de dados/);
+    assert.match(htmlEditando, /criterionBlocoSelect-/);
+    assert.match(htmlEditando, /Documentos e uploads \(dados do 8\.1\.3\)/);
+    assert.match(htmlEditando, /setEditingCriterionBloco/);
+});
+
+test('critério novo pode exibir um bloco de dados da inscrição', () => {
+    const context = {
+        customCriteria: [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: '', bloco: 'destaque' }],
+        BLOCOS_DADOS_CRITERIO: [
+            { id: 'destaque', titulo: 'Área/segmento e finalidade (dados do 8.1.1)' },
+            { id: 'viabilidade', titulo: 'Local e sinopse (dados do 8.1.2)' },
+            { id: 'documentos', titulo: 'Documentos e uploads (dados do 8.1.3)' },
+            { id: 'relevancia', titulo: 'Relevância cultural e impacto social (dados do 8.1.4)' },
+            { id: 'gratuidade', titulo: 'Gratuidade do evento (dados do 8.1.5)' },
+            { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional (dados do 8.1.8)' }
+        ],
+        DOCUMENTOS_ITEM_813: ['testeCurriculoPessoaFisica'],
+        obterDadosDestaqueDrawer: () => [['Área/segmento', 'Teatro'], ['Finalidade', 'Difusão cultural']],
+        obterDadosViabilidadeDrawer: () => [['Local', 'Teatro Carmen Fossari']],
+        obterDadosRelevanciaDrawer: () => [],
+        obterDadosGratuidadeDrawer: () => [],
+        obterDadosAcessibilidadeDrawer: () => [],
+        renderDocumentosDrawer: () => '<div>Currículo do proponente</div>',
+        escapeHtml: valor => String(valor ?? ''),
+        renderValueAsHtml: valor => String(valor ?? ''),
+        ehCriterioCustomizado: key => String(key || '').startsWith('__nivel_avaliacao_custom_'),
+        RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_'
+    };
+    const source = [
+        extractFunction('obterBlocoCriterio'),
+        extractFunction('renderBlocoDadosCriterio')
+    ].join('\n');
+    const helpers = vm.runInNewContext(`${source}\n({ obterBlocoCriterio, renderBlocoDadosCriterio })`, context);
+
+    assert.equal(helpers.obterBlocoCriterio('__nivel_avaliacao_custom_1'), 'destaque');
+    assert.equal(helpers.obterBlocoCriterio('__nivel_avaliacao'), '');
+
+    const htmlBloco = helpers.renderBlocoDadosCriterio('destaque', {});
+    assert.match(htmlBloco, /Área\/segmento/);
+    assert.match(htmlBloco, /Teatro/);
+    assert.match(htmlBloco, /Difusão cultural/);
+
+    assert.equal(helpers.renderBlocoDadosCriterio('', {}), '');
+    assert.equal(helpers.renderBlocoDadosCriterio('inexistente', {}), '');
+
+    const htmlDocumentos = helpers.renderBlocoDadosCriterio('documentos', {});
+    assert.match(htmlDocumentos, /Currículo do proponente/);
 });
 
 test('botão + de adicionar critério só aparece para avaliador autorizado e critério extra exibe texto fixo e avaliação', () => {
@@ -733,6 +796,15 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
             CRITERION_TITLES_DEFAULT: {},
             criterionTitles: {},
+            BLOCOS_DADOS_CRITERIO: [],
+            DOCUMENTOS_ITEM_813: [],
+            obterDadosDestaqueDrawer: () => [],
+            obterDadosViabilidadeDrawer: () => [],
+            obterDadosRelevanciaDrawer: () => [],
+            obterDadosGratuidadeDrawer: () => [],
+            obterDadosAcessibilidadeDrawer: () => [],
+            renderDocumentosDrawer: () => '',
+            renderValueAsHtml: valor => String(valor ?? ''),
             currentAvaliacaoScores: { __nivel_avaliacao_custom_1: 2, __nivel_avaliacao_custom_1_texto: 'Observação salva' },
             escapeHtml: valor => String(valor ?? ''),
             escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;'),
@@ -744,6 +816,8 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             extractFunction('obterSufixoRubrica'),
             extractFunction('obterTituloCriterio'),
             extractFunction('obterTextoCriterio'),
+            extractFunction('obterBlocoCriterio'),
+            extractFunction('renderBlocoDadosCriterio'),
             extractFunction('renderAddCriterionBar'),
             extractFunction('renderCriterionHeader'),
             extractFunction('renderCustomCriterionItem'),
