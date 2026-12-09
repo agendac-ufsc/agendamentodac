@@ -37,6 +37,13 @@ const {
 } = require('./evaluator-auth');
 const { ADMIN_SESSION_TTL_SECONDS, createAdminSessionToken, verifyAdminSessionToken } = require('./admin-session');
 const {
+    ACESSO_RAPIDO_TOKEN_KEY,
+    gerarTokenAcessoRapido,
+    hashTokenAcessoRapido,
+    extrairTokenBearer,
+    verificarBearerAcessoRapido
+} = require('./acesso-rapido');
+const {
     normalizarTextoCalendario: normalizarTituloArquivo,
     extrairNomeEventoCalendario,
     isTrustedLegacyCalendarEvent,
@@ -297,6 +304,20 @@ function requireAdminSession(req, res, next) {
         return res.status(401).json({ error: 'Sessão administrativa inválida ou expirada. Entre novamente.' });
     }
     next();
+}
+
+// Acesso rápido (Muse): aceita a sessão do admin no navegador OU o token
+// Bearer gerado no painel (aba Configurações → Regras). O token só vale
+// para as rotas de leitura onde este middleware é usado — inscrições e
+// arquivo — e nunca substitui a sessão nas rotas de escrita do admin.
+// Um Bearer presente e inválido responde 401 direto, sem cair na sessão.
+async function requireAdminSessionOuToken(req, res, next) {
+    const bearer = extrairTokenBearer(req);
+    if (bearer) {
+        if (await verificarBearerAcessoRapido(redis, bearer)) return next();
+        return res.status(401).json({ error: 'Token de acesso rápido inválido ou revogado. Gere um novo token no painel do admin.' });
+    }
+    return requireAdminSession(req, res, next);
 }
 
 async function findEvaluatorSession(req) {
@@ -4834,7 +4855,7 @@ app.get('/api/agendamento/:id', async (req, res) => {
     }
 });
 
-app.get('/api/admin/arquivadas', requireAdminSession, async (_req, res) => {
+app.get('/api/admin/arquivadas', requireAdminSessionOuToken, async (_req, res) => {
     try {
         if (!redis) return res.status(503).json({ error: 'Armazenamento de inscrições indisponível.' });
         const [arquivadas, ultimaExecucao] = await Promise.all([
@@ -4850,6 +4871,28 @@ app.get('/api/admin/arquivadas', requireAdminSession, async (_req, res) => {
         console.error('❌ [Arquivo] Falha ao listar inscrições arquivadas:', error.message);
         res.status(500).json({ error: 'Não foi possível carregar o arquivo.' });
     }
+});
+
+// Acesso rápido (Muse): geração, consulta e revogação do token de leitura.
+// O token é guardado no Redis só como hash e exibido uma única vez, na
+// resposta do POST. Gerar um novo invalida o anterior.
+app.get('/api/admin/acesso-rapido/token', requireAdminSession, async (_req, res) => {
+    if (!redis) return res.status(503).json({ error: 'Armazenamento indisponível.' });
+    const hash = await redis.get(ACESSO_RAPIDO_TOKEN_KEY);
+    res.json({ configurado: typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash) });
+});
+
+app.post('/api/admin/acesso-rapido/token', requireAdminSession, async (_req, res) => {
+    if (!redis) return res.status(503).json({ error: 'Armazenamento indisponível.' });
+    const token = gerarTokenAcessoRapido();
+    await redis.set(ACESSO_RAPIDO_TOKEN_KEY, hashTokenAcessoRapido(token));
+    res.json({ success: true, token });
+});
+
+app.delete('/api/admin/acesso-rapido/token', requireAdminSession, async (_req, res) => {
+    if (!redis) return res.status(503).json({ error: 'Armazenamento indisponível.' });
+    await redis.del(ACESSO_RAPIDO_TOKEN_KEY);
+    res.json({ success: true });
 });
 
 app.post('/api/admin/arquivamento/sincronizar', requireAdminSession, async (_req, res) => {
@@ -5094,7 +5137,7 @@ app.post('/api/admin/oficializar-inscricoes', requireAdminSession, async (req, r
 });
 
 app.get('/api/admin/dados-unificados', (req, res, next) => {
-    if (req.query.incluirArquivadas === 'true') return requireAdminSession(req, res, next);
+    if (req.query.incluirArquivadas === 'true') return requireAdminSessionOuToken(req, res, next);
     next();
 }, async (req, res) => {
     const incluirArquivadas = req.query.incluirArquivadas === 'true';

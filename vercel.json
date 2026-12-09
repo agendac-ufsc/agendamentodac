@@ -88,6 +88,10 @@
       "dest": "/api/admin-documents.js"
     },
     {
+      "src": "^/api/admin/acesso-rapido/token$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/admin/arquivamento/sincronizar$",
       "dest": "/api/[...path].js"
     },

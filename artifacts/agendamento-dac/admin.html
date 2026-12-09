@@ -703,6 +703,25 @@
                 <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><span style="width:110px;font-size:14px;font-weight:600">Montagem:</span> <span style="font-size:12px;color:#888">Limite Final:</span> <input type="text" id="h-montagem-fim" class="form-input" style="width:110px" placeholder="21:00"></div>
                 <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><span style="width:110px;font-size:14px;font-weight:600">Desmontagem:</span> <span style="font-size:12px;color:#888">Limite Final:</span> <input type="text" id="h-desmontagem-fim" class="form-input" style="width:110px" placeholder="21:00"></div>
                 <button class="btn-top btn-purple" style="margin-top:4px" onclick="saveConfigs()"><i class="fas fa-save"></i> Salvar Horários</button>
+
+                <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0 16px">
+
+                <!-- Acesso rápido (Muse) -->
+                <h4 style="font-size:15px;color:#333;margin:0 0 4px;display:flex;align-items:center;gap:8px"><i class="fas fa-bolt" style="color:#764ba2"></i> Acesso rápido (Muse)</h4>
+                <p style="font-size:12px;color:#666;margin:0 0 14px;line-height:1.5">Permite que o assistente Muse leia as inscrições e o arquivo direto pela API, sem precisar do navegador. O token só dá leitura dessas duas listas — não apaga, não arquiva e não muda nenhuma configuração. Gerar um novo token invalida o anterior.</p>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+                    <span id="acessoRapidoStatus" style="font-size:13px;color:#666">Verificando...</span>
+                    <button class="btn-top btn-purple" onclick="gerarTokenAcessoRapido()"><i class="fas fa-key"></i> Gerar novo token</button>
+                    <button class="btn-top btn-danger" id="btnRevogarTokenAcessoRapido" style="display:none" onclick="revogarTokenAcessoRapido()"><i class="fas fa-trash"></i> Revogar token</button>
+                </div>
+                <div id="acessoRapidoTokenBox" style="display:none;background:#f8f4ff;border:1px solid #ddd6fe;border-radius:10px;padding:14px">
+                    <p style="font-size:12px;color:#6b21a8;margin:0 0 8px"><strong>Copie o token agora — ele só aparece uma vez.</strong> Guarde-o no cartão seguro do Muse; não compartilhe com mais ninguém.</p>
+                    <div style="display:flex;gap:8px;align-items:center">
+                        <input type="text" id="acessoRapidoToken" class="form-input" readonly style="font-family:monospace;font-size:12px;flex:1">
+                        <button class="btn-top btn-purple" onclick="copiarTokenAcessoRapido()"><i class="fas fa-copy"></i> Copiar</button>
+                    </div>
+                </div>
+                <p id="acessoRapidoMsg" style="font-size:12px;min-height:16px;margin:8px 0 0;color:#666"></p>
             </div>
 
             <!-- Calendário -->
@@ -4085,6 +4104,7 @@ async function loadConfigs() {
         datasLiberadas = Array.isArray(c.datasLiberadas) ? c.datasLiberadas : [];
         renderDatasBloqueadas();
         renderDatasLiberadas();
+        carregarStatusTokenAcessoRapido();
     } catch(e) {}
 }
 
@@ -4138,6 +4158,74 @@ async function salvarModoInscricao() {
     } finally {
         btn.disabled = false;
         btn.innerHTML = textoOriginal;
+    }
+}
+
+async function carregarStatusTokenAcessoRapido() {
+    const status = document.getElementById('acessoRapidoStatus');
+    const btnRevogar = document.getElementById('btnRevogarTokenAcessoRapido');
+    try {
+        const r = await fetch('/api/admin/acesso-rapido/token');
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'Não foi possível verificar o token.');
+        if (status) {
+            status.textContent = d.configurado ? 'Token configurado — o acesso rápido está ativo.' : 'Nenhum token configurado.';
+            status.style.color = d.configurado ? '#15803d' : '#666';
+        }
+        if (btnRevogar) btnRevogar.style.display = d.configurado ? '' : 'none';
+    } catch (e) {
+        if (status) {
+            status.textContent = 'Não foi possível verificar o token.';
+            status.style.color = '#b91c1c';
+        }
+    }
+}
+
+async function gerarTokenAcessoRapido() {
+    const msg = document.getElementById('acessoRapidoMsg');
+    const box = document.getElementById('acessoRapidoTokenBox');
+    const input = document.getElementById('acessoRapidoToken');
+    if (msg) { msg.style.color = '#666'; msg.textContent = 'Gerando token...'; }
+    try {
+        const r = await fetch('/api/admin/acesso-rapido/token', { method: 'POST' });
+        const d = await r.json();
+        if (!r.ok || !d.token) throw new Error(d.error || 'Não foi possível gerar o token.');
+        if (input) input.value = d.token;
+        if (box) box.style.display = '';
+        if (msg) { msg.style.color = '#15803d'; msg.textContent = 'Token gerado. Copie agora — ele não será exibido novamente.'; }
+        carregarStatusTokenAcessoRapido();
+    } catch (e) {
+        if (msg) { msg.style.color = '#b91c1c'; msg.textContent = e.message; }
+    }
+}
+
+async function revogarTokenAcessoRapido() {
+    if (!confirm('Revogar o token de acesso rápido? O Muse não conseguirá mais ler as inscrições pela API até um novo token ser gerado.')) return;
+    const msg = document.getElementById('acessoRapidoMsg');
+    try {
+        const r = await fetch('/api/admin/acesso-rapido/token', { method: 'DELETE' });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || 'Não foi possível revogar o token.');
+        const box = document.getElementById('acessoRapidoTokenBox');
+        if (box) box.style.display = 'none';
+        if (msg) { msg.style.color = '#15803d'; msg.textContent = 'Token revogado.'; }
+        carregarStatusTokenAcessoRapido();
+    } catch (e) {
+        if (msg) { msg.style.color = '#b91c1c'; msg.textContent = e.message; }
+    }
+}
+
+function copiarTokenAcessoRapido() {
+    const input = document.getElementById('acessoRapidoToken');
+    const msg = document.getElementById('acessoRapidoMsg');
+    if (!input || !input.value) return;
+    const done = () => { if (msg) { msg.style.color = '#15803d'; msg.textContent = 'Token copiado.'; } };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(input.value).then(done).catch(() => { input.select(); document.execCommand('copy'); done(); });
+    } else {
+        input.select();
+        document.execCommand('copy');
+        done();
     }
 }
 
