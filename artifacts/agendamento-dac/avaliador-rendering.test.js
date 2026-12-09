@@ -874,9 +874,16 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
             CRITERION_TITLES_DEFAULT: {},
             criterionTitles: {},
-            BLOCOS_DADOS_CRITERIO: [],
+            BLOCOS_DADOS_CRITERIO: [
+                { id: 'destaque', titulo: 'Área/segmento e finalidade' },
+                { id: 'viabilidade', titulo: 'Local e sinopse' },
+                { id: 'documentos', titulo: 'Documentos e uploads' },
+                { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
+                { id: 'gratuidade', titulo: 'Gratuidade do evento' },
+                { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
+            ],
             DOCUMENTOS_ITEM_813: [],
-            obterDadosDestaqueDrawer: () => [],
+            obterDadosDestaqueDrawer: () => [['Área/segmento', 'Teatro']],
             obterDadosViabilidadeDrawer: () => [],
             obterDadosRelevanciaDrawer: () => [],
             obterDadosGratuidadeDrawer: () => [],
@@ -929,6 +936,11 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
     assert.match(comPermissao.section, /removerCriterio\('__nivel_avaliacao_custom_1'\)/);
     assert.match(comPermissao.section, /draggable="true"/);
     assert.match(comPermissao.section, /fa-grip-vertical/);
+
+    const comBloco = runCustomRender(true, [{ key: '__nivel_avaliacao_custom_1', title: 'Critério Extra', texto: 'Texto fixo do critério', blocos: ['destaque'] }]);
+    assert.match(comBloco.section, /Texto fixo do critério/);
+    assert.match(comBloco.section, /Área\/segmento/);
+    assert.ok(comBloco.section.indexOf('Texto fixo do critério') < comBloco.section.indexOf('Área/segmento'), 'o texto fica acima dos blocos');
 });
 
 test('critério padrão exibe o bloco de sempre, o texto fixo e a avaliação; personalização troca o bloco', () => {
@@ -1005,6 +1017,7 @@ test('critério padrão exibe o bloco de sempre, o texto fixo e a avaliação; p
     assert.match(personalizado, /drawer-criterion-notes-text/);
     assert.match(personalizado, /Local/);
     assert.doesNotMatch(personalizado, /Área\/segmento/);
+    assert.ok(personalizado.indexOf('Texto do 8.1.1') < personalizado.indexOf('Local'), 'o texto fica acima dos blocos');
 });
 
 

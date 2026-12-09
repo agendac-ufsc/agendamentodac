@@ -2645,11 +2645,11 @@ function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao 
     const blocosHtml = obterBlocosCriterio(key).map(bloco => renderBlocoDadosCriterio(bloco, item)).join('');
     return renderEtapaAvaliacao(existingScores, key, `
         ${renderCriterionHeader(key)}
-        ${blocosHtml}
         ${textoFixo ? `<div class="drawer-criterion-notes">
             <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
             <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
         </div>` : ''}
+        ${blocosHtml}
         ${renderEvaluationBlock(existingScores, key)}
     `, correcaoReprovacao);
 }
@@ -2663,11 +2663,11 @@ function renderBuiltinCriterionItem(key, existingScores = {}, correcaoReprovacao
     const blocosHtml = obterBlocosCriterio(key).map(bloco => renderBlocoDadosCriterio(bloco, item)).join('');
     return renderEtapaAvaliacao(existingScores, key, `
         ${renderCriterionHeader(key)}
-        ${blocosHtml}
         ${textoFixo ? `<div class="drawer-criterion-notes">
             <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
             <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
         </div>` : ''}
+        ${blocosHtml}
         ${key === RUBRICA_NIVEL_ID || ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, key) : ''}
     `, correcaoReprovacao);
 }
