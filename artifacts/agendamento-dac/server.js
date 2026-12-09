@@ -6397,6 +6397,65 @@ app.patch('/api/criteria/titles', async (req, res) => {
 
 const RUBRICA_CUSTOM_KEY = 'rubrica_criterios_extras';
 const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
+// Texto e blocos de dados dos critérios padrão (8.1.x), editáveis na aba
+// Critérios como os critérios novos. Só ficam salvas as personalizações:
+// sem entrada para um critério, valem o texto vazio e o bloco padrão dele.
+const RUBRICA_DETALHES_KEY = 'rubrica_criterios_detalhes';
+
+function normalizarDetalhesCriterios(raw) {
+    const parsed = parseRedisValue(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const resultado = {};
+    for (const key of RUBRICA_NIVEL_CHAVES) {
+        const item = parsed[key];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const texto = typeof item.texto === 'string' ? item.texto.trim().slice(0, 2000) : '';
+        // Sem blocos guardados, o critério continua com o bloco padrão dele.
+        const blocos = item.blocos !== undefined || item.bloco !== undefined
+            ? normalizarBlocosCriterio(item.blocos ?? item.bloco)
+            : undefined;
+        resultado[key] = { texto, ...(blocos !== undefined ? { blocos } : {}) };
+    }
+    return resultado;
+}
+
+app.get('/api/criteria/details', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const raw = redis ? await redis.get(RUBRICA_DETALHES_KEY) : null;
+        res.json(normalizarDetalhesCriterios(raw));
+    } catch (e) {
+        res.json({});
+    }
+});
+
+app.patch('/api/criteria/details', async (req, res) => {
+    const evaluator = await requireAuthorizedCriterionEditor(req, res);
+    if (!evaluator) return;
+
+    const key = String(req.body?.key || '').trim();
+    const texto = typeof req.body?.texto === 'string' ? req.body.texto.trim().slice(0, 2000) : undefined;
+    const blocos = req.body?.blocos !== undefined || req.body?.bloco !== undefined
+        ? normalizarBlocosCriterio(req.body?.blocos ?? req.body?.bloco)
+        : undefined;
+    if (!RUBRICA_NIVEL_CHAVES.includes(key)) {
+        return res.status(400).json({ success: false, error: 'Critério inválido.' });
+    }
+    try {
+        const atuais = normalizarDetalhesCriterios(await redis.get(RUBRICA_DETALHES_KEY));
+        const anterior = atuais[key] || { texto: '' };
+        const entrada = { texto: texto !== undefined ? texto : anterior.texto };
+        if (blocos !== undefined) entrada.blocos = blocos;
+        else if (anterior.blocos !== undefined) entrada.blocos = anterior.blocos;
+        const atualizados = { ...atuais, [key]: entrada };
+        await redis.set(RUBRICA_DETALHES_KEY, atualizados);
+        console.info(`[Avaliações] Detalhes do critério ${key} atualizados por ${evaluator.email}.`);
+        return res.json({ success: true, details: atualizados });
+    } catch (e) {
+        console.error('❌ Erro ao atualizar detalhes do critério:', e.message);
+        return res.status(500).json({ success: false, error: 'Não foi possível salvar o texto/blocos do critério.' });
+    }
+});
 // Blocos de dados da inscrição que um critério novo pode exibir. Cada bloco
 // é o mesmo conjunto de dados que um critério padrão mostra (8.1.1 a 8.1.8).
 const BLOCOS_DADOS_CRITERIO_IDS = ['destaque', 'viabilidade', 'documentos', 'relevancia', 'gratuidade', 'acessibilidade'];

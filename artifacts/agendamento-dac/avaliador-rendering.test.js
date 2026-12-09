@@ -595,6 +595,7 @@ test('lápis de edição dos títulos dos critérios só aparece com permissão 
         const context = {
             viewerCanDeleteInscricoes,
             editingCriterionTitleKey,
+            editingCriterionTitulo: customTitle || '8.1.1 Título padrão',
             savingCriterionTitleKey: null,
             CRITERION_TITLES_DEFAULT: {
                 __nivel_avaliacao: '8.1.1 Título padrão'
@@ -635,6 +636,7 @@ test('encaminha a API de títulos dos critérios para o servidor do projeto', ()
     const configPath = path.join(__dirname, '..', '..', 'vercel.json');
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/titles$' && route.dest === '/api/[...path].js'));
+    assert.ok(config.routes.some(route => route.src === '^/api/criteria/details$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/custom$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/order$' && route.dest === '/api/[...path].js'));
     assert.ok(config.routes.some(route => route.src === '^/api/criteria/removed$' && route.dest === '/api/[...path].js'));
@@ -653,8 +655,18 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
             criterionOrder: ['__nivel_avaliacao_custom_1', '__nivel_avaliacao', '__nivel_avaliacao_812'],
             removedCriteria: [],
             editingCriterionTitleKey: null,
+            editingCriterionTitulo: '',
             editingCriterionTexto: '',
             editingCriterionBlocos: [],
+            criterionDetails: {},
+            BLOCOS_PADRAO_CRITERIO: {
+                __nivel_avaliacao: ['destaque'],
+                __nivel_avaliacao_812: ['viabilidade'],
+                __nivel_avaliacao_813: ['documentos'],
+                __nivel_avaliacao_814: ['relevancia'],
+                __nivel_avaliacao_815: ['gratuidade'],
+                __nivel_avaliacao_818: ['acessibilidade']
+            },
             BLOCOS_DADOS_CRITERIO: [
                 { id: 'destaque', titulo: 'Área/segmento e finalidade' },
                 { id: 'viabilidade', titulo: 'Local e sinopse' },
@@ -731,6 +743,23 @@ test('aba Critérios só aparece para avaliador autorizado e exibe títulos, ord
     });
     assert.match(htmlComBlocos, /Blocos de dados: Área\/segmento e finalidade, Local e sinopse/);
 
+    // Critério padrão mostra o bloco de sempre mesmo sem personalização salva.
+    assert.match(htmlAutorizado, /Bloco de dados: Área\/segmento e finalidade/);
+
+    const htmlEditandoPadrao = runTabRender(true, {
+        editingCriterionTitleKey: '__nivel_avaliacao',
+        editingCriterionTitulo: '8.1.1 Título padrão',
+        editingCriterionTexto: 'Texto do 8.1.1',
+        editingCriterionBlocos: ['destaque']
+    });
+    assert.match(htmlEditandoPadrao, /Texto do critério/);
+    assert.match(htmlEditandoPadrao, /criterionTextoInput-/);
+    assert.match(htmlEditandoPadrao, /Texto do 8\.1\.1/);
+    assert.match(htmlEditandoPadrao, /Blocos de dados/);
+    assert.match(htmlEditandoPadrao, /criterionBlocoSelect-/);
+    assert.match(htmlEditandoPadrao, /value="destaque" selected/);
+    assert.match(htmlEditandoPadrao, /Adicionar bloco/);
+
     const htmlEditando = runTabRender(true, {
         editingCriterionTitleKey: '__nivel_avaliacao_custom_1',
         editingCriterionTexto: 'Texto fixo do critério'
@@ -764,6 +793,15 @@ test('critério novo pode exibir um ou mais blocos de dados da inscrição', () 
             { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
         ],
         DOCUMENTOS_ITEM_813: ['testeCurriculoPessoaFisica'],
+        criterionDetails: {},
+        BLOCOS_PADRAO_CRITERIO: {
+            __nivel_avaliacao: ['destaque'],
+            __nivel_avaliacao_812: ['viabilidade'],
+            __nivel_avaliacao_813: ['documentos'],
+            __nivel_avaliacao_814: ['relevancia'],
+            __nivel_avaliacao_815: ['gratuidade'],
+            __nivel_avaliacao_818: ['acessibilidade']
+        },
         obterDadosDestaqueDrawer: () => [['Área/segmento', 'Teatro'], ['Finalidade', 'Difusão cultural']],
         obterDadosViabilidadeDrawer: () => [['Local', 'Teatro Carmen Fossari']],
         obterDadosRelevanciaDrawer: () => [],
@@ -777,13 +815,27 @@ test('critério novo pode exibir um ou mais blocos de dados da inscrição', () 
     };
     const source = [
         extractFunction('obterBlocosCriterio'),
+        extractFunction('obterTextoCriterio'),
         extractFunction('renderBlocoDadosCriterio')
     ].join('\n');
-    const helpers = vm.runInNewContext(`${source}\n({ obterBlocosCriterio, renderBlocoDadosCriterio })`, context);
+    const helpers = vm.runInNewContext(`${source}\n({ obterBlocosCriterio, obterTextoCriterio, renderBlocoDadosCriterio })`, context);
 
     assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao_custom_1').join(','), 'destaque,viabilidade');
     assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao_custom_2').join(','), 'documentos');
+    // Critério padrão sem personalização salva continua com o bloco de sempre.
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao').join(','), 'destaque');
+    assert.equal(helpers.obterTextoCriterio('__nivel_avaliacao'), '');
+
+    context.criterionDetails = { __nivel_avaliacao: { texto: 'Texto do 8.1.1', blocos: ['viabilidade'] } };
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao').join(','), 'viabilidade');
+    assert.equal(helpers.obterTextoCriterio('__nivel_avaliacao'), 'Texto do 8.1.1');
+
+    context.criterionDetails = { __nivel_avaliacao: { texto: '', blocos: [] } };
     assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao').join(','), '');
+
+    context.criterionDetails = { __nivel_avaliacao: { texto: 'Só texto' } };
+    assert.equal(helpers.obterBlocosCriterio('__nivel_avaliacao').join(','), 'destaque');
+    assert.equal(helpers.obterTextoCriterio('__nivel_avaliacao'), 'Só texto');
 
     const htmlBloco = helpers.renderBlocoDadosCriterio('destaque', {});
     assert.match(htmlBloco, /Área\/segmento/);
@@ -803,7 +855,17 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             viewerCanDeleteInscricoes,
             customCriteria,
             editingCriterionTitleKey: null,
+            editingCriterionTitulo: '',
             savingCriterionTitleKey: null,
+            criterionDetails: {},
+            BLOCOS_PADRAO_CRITERIO: {
+                __nivel_avaliacao: ['destaque'],
+                __nivel_avaliacao_812: ['viabilidade'],
+                __nivel_avaliacao_813: ['documentos'],
+                __nivel_avaliacao_814: ['relevancia'],
+                __nivel_avaliacao_815: ['gratuidade'],
+                __nivel_avaliacao_818: ['acessibilidade']
+            },
             RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
             RUBRICA_NIVEL_ID_813: '__nivel_avaliacao_813',
             RUBRICA_NIVEL_ID_814: '__nivel_avaliacao_814',
@@ -867,6 +929,82 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
     assert.match(comPermissao.section, /removerCriterio\('__nivel_avaliacao_custom_1'\)/);
     assert.match(comPermissao.section, /draggable="true"/);
     assert.match(comPermissao.section, /fa-grip-vertical/);
+});
+
+test('critério padrão exibe o bloco de sempre, o texto fixo e a avaliação; personalização troca o bloco', () => {
+    const runBuiltinRender = (criterionDetails = {}) => {
+        const context = {
+            viewerCanDeleteInscricoes: true,
+            customCriteria: [],
+            editingCriterionTitleKey: null,
+            editingCriterionTitulo: '',
+            savingCriterionTitleKey: null,
+            criterionDetails,
+            BLOCOS_PADRAO_CRITERIO: {
+                __nivel_avaliacao: ['destaque'],
+                __nivel_avaliacao_812: ['viabilidade'],
+                __nivel_avaliacao_813: ['documentos'],
+                __nivel_avaliacao_814: ['relevancia'],
+                __nivel_avaliacao_815: ['gratuidade'],
+                __nivel_avaliacao_818: ['acessibilidade']
+            },
+            RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+            RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+            RUBRICA_NIVEL_ID_813: '__nivel_avaliacao_813',
+            RUBRICA_NIVEL_ID_814: '__nivel_avaliacao_814',
+            RUBRICA_NIVEL_ID_815: '__nivel_avaliacao_815',
+            RUBRICA_NIVEL_ID_818: '__nivel_avaliacao_818',
+            RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
+            CRITERION_TITLES_DEFAULT: { __nivel_avaliacao: '8.1.1 Título padrão' },
+            criterionTitles: {},
+            BLOCOS_DADOS_CRITERIO: [
+                { id: 'destaque', titulo: 'Área/segmento e finalidade' },
+                { id: 'viabilidade', titulo: 'Local e sinopse' },
+                { id: 'documentos', titulo: 'Documentos e uploads' },
+                { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
+                { id: 'gratuidade', titulo: 'Gratuidade do evento' },
+                { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
+            ],
+            DOCUMENTOS_ITEM_813: [],
+            obterDadosDestaqueDrawer: () => [['Área/segmento', 'Teatro']],
+            obterDadosViabilidadeDrawer: () => [['Local', 'Teatro Carmen Fossari']],
+            obterDadosRelevanciaDrawer: () => [],
+            obterDadosGratuidadeDrawer: () => [],
+            obterDadosAcessibilidadeDrawer: () => [],
+            renderDocumentosDrawer: () => '',
+            renderValueAsHtml: valor => String(valor ?? ''),
+            escapeHtml: valor => String(valor ?? ''),
+            escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;'),
+            renderEtapaAvaliacao: (_scores, key, content) => `<div data-step="${key}">${content}</div>`,
+            renderEvaluationBlock: (_scores, key) => `<div data-eval="${key}">Não atende / Salvar</div>`,
+            ehRubricaDeNiveis: () => true
+        };
+        const source = [
+            extractFunction('ehCriterioCustomizado'),
+            extractFunction('obterSufixoRubrica'),
+            extractFunction('obterTituloCriterio'),
+            extractFunction('obterTextoCriterio'),
+            extractFunction('obterBlocosCriterio'),
+            extractFunction('renderBlocoDadosCriterio'),
+            extractFunction('renderCriterionHeader'),
+            extractFunction('renderBuiltinCriterionItem')
+        ].join('\n');
+        const helpers = vm.runInNewContext(`${source}\n({ renderBuiltinCriterionItem })`, context);
+        return helpers.renderBuiltinCriterionItem('__nivel_avaliacao', {}, false, {});
+    };
+
+    const padrao = runBuiltinRender();
+    assert.match(padrao, /8\.1\.1 Título padrão/);
+    assert.match(padrao, /Área\/segmento/);
+    assert.match(padrao, /Teatro/);
+    assert.doesNotMatch(padrao, /drawer-criterion-notes-text/);
+    assert.match(padrao, /data-eval="__nivel_avaliacao"/);
+
+    const personalizado = runBuiltinRender({ __nivel_avaliacao: { texto: 'Texto do 8.1.1', blocos: ['viabilidade'] } });
+    assert.match(personalizado, /Texto do 8\.1\.1/);
+    assert.match(personalizado, /drawer-criterion-notes-text/);
+    assert.match(personalizado, /Local/);
+    assert.doesNotMatch(personalizado, /Área\/segmento/);
 });
 
 

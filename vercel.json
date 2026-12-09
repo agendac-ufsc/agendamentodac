@@ -48,6 +48,10 @@
       "dest": "/api/[...path].js"
     },
     {
+      "src": "^/api/criteria/details$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/criteria/titles$",
       "dest": "/api/[...path].js"
     },

@@ -536,6 +536,10 @@ const CRITERION_TITLES_DEFAULT = {
     [RUBRICA_NIVEL_ID_818]: '8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.'
 };
 let criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+// Personalizações de texto e blocos dos critérios padrão (8.1.x), salvas no
+// servidor. Sem entrada para um critério, valem o texto vazio e o bloco
+// padrão dele (ver BLOCOS_PADRAO_CRITERIO).
+let criterionDetails = {};
 const RUBRICA_CUSTOM_PREFIX = '__nivel_avaliacao_custom_';
 let customCriteria = [];
 let criterionOrder = [];
@@ -543,6 +547,14 @@ let removedCriteria = [];
 let draggedCriterionKey = null;
 let editingCriterionTitleKey = null;
 let savingCriterionTitleKey = null;
+// Rascunho do título do critério enquanto ele é editado na aba Critérios.
+// Sem ele, o título digitado se perdia quando a lista era redesenhada ao
+// trocar um bloco (o input voltava com o título salvo, "Novo critério").
+let editingCriterionTitulo = '';
+function setEditingCriterionTitulo(value) {
+    editingCriterionTitulo = String(value ?? '');
+}
+
 // Rascunho do texto do critério enquanto ele é editado na aba Critérios.
 let editingCriterionTexto = '';
 function setEditingCriterionTexto(value) {
@@ -629,6 +641,7 @@ function limparSessaoAvaliador() {
     viewerCanDeleteInscricoes = false;
     editingCriterionTitleKey = null;
     savingCriterionTitleKey = null;
+    editingCriterionTitulo = '';
 }
 
 // O navegador já preencheu o login com uma credencial salva corrompida
@@ -746,7 +759,7 @@ async function initApp() {
     document.getElementById('roleBadge').textContent = `Avaliador: ${viewerEmail}`;
     const tabBtnCriterios = document.getElementById('tabBtnCriterios');
     if (tabBtnCriterios) tabBtnCriterios.hidden = viewerCanDeleteInscricoes !== true;
-    await Promise.all([loadCriteria(), loadCriterionTitles(), loadCustomCriteria(), loadCriterionOrder(), loadRemovedCriteria(), loadConfig()]);
+    await Promise.all([loadCriteria(), loadCriterionTitles(), loadCriterionDetails(), loadCustomCriteria(), loadCriterionOrder(), loadRemovedCriteria(), loadConfig()]);
     await loadData();
 }
 
@@ -792,6 +805,16 @@ async function loadCriterionTitles() {
         }
     } catch (e) {
         criterionTitles = { ...CRITERION_TITLES_DEFAULT };
+    }
+}
+
+async function loadCriterionDetails() {
+    try {
+        const r = await fetch('/api/criteria/details', { cache: 'no-store' });
+        const data = await r.json();
+        criterionDetails = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {};
+    } catch (e) {
+        criterionDetails = {};
     }
 }
 
@@ -2251,12 +2274,6 @@ function renderDrawerContent(item, existingScores = {}) {
     const pontuacaoObtida = calcularPontuacaoObtida(scoresEmEdicao);
     const dadosInscricao = obterDadosInscricaoDrawer(item);
     const dadosComplementares = obterDadosComplementaresDrawer(item);
-    const dadosDestaque = obterDadosDestaqueDrawer(item);
-    const dadosViabilidade = obterDadosViabilidadeDrawer(item);
-    const dadosRelevancia = obterDadosRelevanciaDrawer(item);
-    const dadosGratuidade = obterDadosGratuidadeDrawer(item);
-    const dadosAcessibilidade = obterDadosAcessibilidadeDrawer(item);
-    const documentosItem813 = renderDocumentosDrawer(item, DOCUMENTOS_ITEM_813, '');
     const nomesEtapas = {ensaio:'Ensaio',montagem:'Montagem',evento:'Evento',desmontagem:'Desmontagem'};
     const eventos = [];
     Object.keys(p.etapas || {}).forEach(key => {
@@ -2301,69 +2318,7 @@ function renderDrawerContent(item, existingScores = {}) {
             if (ehCriterioCustomizado(key)) {
                 return renderCustomCriterionItem(key, existingScores, correcaoReprovacao, item);
             }
-            if (key === RUBRICA_NIVEL_ID) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID)}
-                    <div class="drawer-section">
-                        <div class="drawer-grid">
-                            ${dadosDestaque.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
-                        </div>
-                    </div>
-                    ${renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID)}
-                `, correcaoReprovacao);
-            }
-            if (key === RUBRICA_NIVEL_ID_812) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_812, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID_812)}
-                    <div class="drawer-section">
-                        <div class="drawer-grid">
-                            ${dadosViabilidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
-                        </div>
-                    </div>
-                    ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_812) : ''}
-                `, correcaoReprovacao);
-            }
-            if (key === RUBRICA_NIVEL_ID_813) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_813, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID_813)}
-                    ${documentosItem813 ? `<div class="drawer-section">${documentosItem813}</div>` : ''}
-                    ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_813) : ''}
-                `, correcaoReprovacao);
-            }
-            if (key === RUBRICA_NIVEL_ID_814) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_814, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID_814)}
-                    <div class="drawer-section">
-                        <div class="drawer-grid">
-                            ${dadosRelevancia.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
-                        </div>
-                    </div>
-                    ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_814) : ''}
-                `, correcaoReprovacao);
-            }
-            if (key === RUBRICA_NIVEL_ID_815) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_815, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID_815)}
-                    <div class="drawer-section">
-                        <div class="drawer-grid">
-                            ${dadosGratuidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
-                        </div>
-                    </div>
-                    ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_815) : ''}
-                `, correcaoReprovacao);
-            }
-            if (key === RUBRICA_NIVEL_ID_818) {
-                return renderEtapaAvaliacao(existingScores, RUBRICA_NIVEL_ID_818, `
-                    ${renderCriterionHeader(RUBRICA_NIVEL_ID_818)}
-                    <div class="drawer-section">
-                        <div class="drawer-grid">
-                            ${dadosAcessibilidade.map(([label, value]) => `<div class="lbl">${escapeHtml(label)}:</div><div class="val">${renderValueAsHtml(value)}</div>`).join('')}
-                        </div>
-                    </div>
-                    ${ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, RUBRICA_NIVEL_ID_818) : ''}
-                `, correcaoReprovacao);
-            }
-            return '';
+            return renderBuiltinCriterionItem(key, existingScores, correcaoReprovacao, item);
         }).join('')}
         <div class="drawer-total-score">
             <span><i class="fas fa-trophy"></i> Pontuação obtida</span>
@@ -2493,6 +2448,7 @@ function resetarEstadosRubrica() {
     });
     editingCriterionTitleKey = null;
     savingCriterionTitleKey = null;
+    editingCriterionTitulo = '';
     editingCriterionTexto = '';
     editingCriterionBlocos = [];
 }
@@ -2512,8 +2468,21 @@ function obterTextoCriterio(criterionKey) {
         const encontrado = (Array.isArray(customCriteria) ? customCriteria : []).find(c => c.key === criterionKey);
         return String(encontrado?.texto || '');
     }
-    return '';
+    const detalhe = (typeof criterionDetails === 'object' && criterionDetails) ? criterionDetails[criterionKey] : null;
+    return String(detalhe?.texto || '');
 }
+
+// Bloco de dados que cada critério padrão já exibia na avaliação, antes de
+// a escolha de blocos virar editável. Sem personalização salva, o critério
+// continua mostrando o bloco de sempre.
+const BLOCOS_PADRAO_CRITERIO = {
+    '__nivel_avaliacao': ['destaque'],
+    '__nivel_avaliacao_812': ['viabilidade'],
+    '__nivel_avaliacao_813': ['documentos'],
+    '__nivel_avaliacao_814': ['relevancia'],
+    '__nivel_avaliacao_815': ['gratuidade'],
+    '__nivel_avaliacao_818': ['acessibilidade']
+};
 
 // Blocos de dados da inscrição que um critério novo pode exibir. Cada bloco
 // é o mesmo conjunto de dados que um critério padrão mostra — os dados
@@ -2533,7 +2502,13 @@ function obterBlocosCriterio(criterionKey) {
         const lista = Array.isArray(encontrado?.blocos) ? encontrado.blocos : (encontrado?.bloco ? [encontrado.bloco] : []);
         return [...new Set(lista.map(b => String(b || '')).filter(b => BLOCOS_DADOS_CRITERIO.some(x => x.id === b)))];
     }
-    return [];
+    const detalhe = (typeof criterionDetails === 'object' && criterionDetails) ? criterionDetails[criterionKey] : null;
+    if (detalhe && (Array.isArray(detalhe.blocos) || typeof detalhe.bloco === 'string')) {
+        const lista = Array.isArray(detalhe.blocos) ? detalhe.blocos : [detalhe.bloco];
+        return [...new Set(lista.map(b => String(b || '')).filter(b => BLOCOS_DADOS_CRITERIO.some(x => x.id === b)))];
+    }
+    const padrao = (typeof BLOCOS_PADRAO_CRITERIO === 'object' && BLOCOS_PADRAO_CRITERIO) ? BLOCOS_PADRAO_CRITERIO[criterionKey] : null;
+    return Array.isArray(padrao) ? [...padrao] : [];
 }
 
 function renderBlocoDadosCriterio(bloco, item) {
@@ -2609,14 +2584,14 @@ function renderCriteriosTab() {
             ${ordem.map((key, index) => {
                 const primeiro = index === 0;
                 const ultimo = index === ordem.length - 1;
-                const blocosAtuais = ehCriterioCustomizado(key) ? obterBlocosCriterio(key) : [];
+                const blocosAtuais = obterBlocosCriterio(key);
                 const titulosBlocosAtuais = blocosAtuais.map(id => BLOCOS_DADOS_CRITERIO.find(b => b.id === id)?.titulo || '').filter(Boolean);
                 const linhasBlocosEdicao = obterBlocosEdicaoCriterio();
                 const todosBlocosEscolhidos = new Set(editingCriterionBlocos.filter(Boolean)).size >= BLOCOS_DADOS_CRITERIO.length;
                 return `<div class="criteria-tab-card drawer-criterion-step" data-criterion-key="${escapeAttr(key)}" ondragover="handleCriterionDragOver(event, '${escapeAttr(key)}')" ondragleave="handleCriterionDragLeave(event)" ondrop="handleCriterionDrop(event, '${escapeAttr(key)}')">
                     ${renderCriterionHeader(key)}
                     ${blocosAtuais.length && editingCriterionTitleKey !== key ? `<div class="criteria-tab-block">Bloco${blocosAtuais.length > 1 ? 's' : ''} de dados: ${escapeHtml(titulosBlocosAtuais.join(', '))}</div>` : ''}
-                    ${ehCriterioCustomizado(key) && editingCriterionTitleKey === key ? `<div class="drawer-criterion-notes">
+                    ${editingCriterionTitleKey === key ? `<div class="drawer-criterion-notes">
                         <label class="drawer-criterion-notes-label" for="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}">Texto do critério</label>
                         <textarea class="drawer-criterion-notes-input" id="criterionTextoInput-${escapeAttr(obterSufixoRubrica(key))}" placeholder="Digite o texto deste critério..." oninput="setEditingCriterionTexto(this.value)">${escapeHtml(editingCriterionTexto)}</textarea>
                         <span class="drawer-criterion-notes-label">Blocos de dados</span>
@@ -2679,6 +2654,24 @@ function renderCustomCriterionItem(key, existingScores = {}, correcaoReprovacao 
     `, correcaoReprovacao);
 }
 
+// Critério padrão (8.1.x) na avaliação: mesmos blocos e texto fixo dos
+// critérios novos. Sem personalização salva, continua mostrando o bloco
+// de sempre (ver BLOCOS_PADRAO_CRITERIO). O 8.1.1 sempre mostra a
+// avaliação; os demais só quando a rubrica é de níveis.
+function renderBuiltinCriterionItem(key, existingScores = {}, correcaoReprovacao = false, item = null) {
+    const textoFixo = obterTextoCriterio(key);
+    const blocosHtml = obterBlocosCriterio(key).map(bloco => renderBlocoDadosCriterio(bloco, item)).join('');
+    return renderEtapaAvaliacao(existingScores, key, `
+        ${renderCriterionHeader(key)}
+        ${blocosHtml}
+        ${textoFixo ? `<div class="drawer-criterion-notes">
+            <span class="drawer-criterion-notes-label">Observações / texto do critério</span>
+            <div class="drawer-criterion-notes-text">${escapeHtml(textoFixo)}</div>
+        </div>` : ''}
+        ${key === RUBRICA_NIVEL_ID || ehRubricaDeNiveis() ? renderEvaluationBlock(existingScores, key) : ''}
+    `, correcaoReprovacao);
+}
+
 function renderCustomCriteriaSection(existingScores = {}, correcaoReprovacao = false, item = null) {
     if (!Array.isArray(customCriteria) || !customCriteria.length) return '';
     return customCriteria.map(criterio => renderCustomCriterionItem(criterio.key, existingScores, correcaoReprovacao, item)).join('');
@@ -2692,7 +2685,7 @@ function renderCriterionHeader(criterionKey) {
         const salvando = savingCriterionTitleKey === criterionKey;
         return `<div class="drawer-criterion">
             <div class="drawer-criterion-edit-form">
-                <input type="text" class="drawer-criterion-input" id="criterionTitleInput-${sufixo}" value="${escapeAttr(titulo)}" maxlength="500" aria-label="Título do critério" onkeydown="handleCriterionTitleKeydown(event, '${escapeAttr(criterionKey)}')" ${salvando ? 'disabled' : ''}>
+                <input type="text" class="drawer-criterion-input" id="criterionTitleInput-${sufixo}" value="${escapeAttr(editingCriterionTitulo)}" maxlength="500" aria-label="Título do critério" oninput="setEditingCriterionTitulo(this.value)" onkeydown="handleCriterionTitleKeydown(event, '${escapeAttr(criterionKey)}')" ${salvando ? 'disabled' : ''}>
                 <div class="drawer-criterion-edit-actions">
                     <button type="button" class="drawer-criterion-save-btn" onclick="salvarTituloCriterio('${escapeAttr(criterionKey)}')" ${salvando ? 'disabled' : ''}>
                         <i class="fas ${salvando ? 'fa-spinner fa-spin' : 'fa-check'}"></i> ${salvando ? 'Salvando...' : 'Salvar'}
@@ -2820,6 +2813,7 @@ async function adicionarCriterioCustomizado() {
         customCriteria = Array.isArray(data.criteria) ? data.criteria : [...customCriteria, data.criterion].filter(Boolean);
         if (data.criterion?.key) {
             editingCriterionTitleKey = data.criterion.key;
+            editingCriterionTitulo = data.criterion?.title || 'Novo critério';
             editingCriterionTexto = '';
             editingCriterionBlocos = [];
             obterEstadoRubrica(data.criterion.key).opcoesAbertas = true;
@@ -2868,6 +2862,7 @@ async function removerCriterioCustomizado(criterionKey) {
         customCriteria = Array.isArray(data.criteria) ? data.criteria : customCriteria.filter(c => c.key !== criterionKey);
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
+            editingCriterionTitulo = '';
             editingCriterionTexto = '';
             editingCriterionBlocos = [];
         }
@@ -2923,6 +2918,7 @@ async function removerCriterioPadrao(criterionKey) {
             : [...removedCriteria, criterionKey].filter((valor, indice, lista) => lista.indexOf(valor) === indice);
         if (editingCriterionTitleKey === criterionKey) {
             editingCriterionTitleKey = null;
+            editingCriterionTitulo = '';
             editingCriterionTexto = '';
             editingCriterionBlocos = [];
         }
@@ -2935,6 +2931,7 @@ async function removerCriterioPadrao(criterionKey) {
 function iniciarEdicaoTituloCriterio(criterionKey) {
     if (viewerCanDeleteInscricoes !== true) return;
     editingCriterionTitleKey = criterionKey;
+    editingCriterionTitulo = obterTituloCriterio(criterionKey);
     editingCriterionTexto = obterTextoCriterio(criterionKey);
     editingCriterionBlocos = obterBlocosCriterio(criterionKey);
     renderAvaliacaoList();
@@ -2949,6 +2946,7 @@ function iniciarEdicaoTituloCriterio(criterionKey) {
 function cancelarEdicaoTituloCriterio() {
     if (savingCriterionTitleKey) return;
     editingCriterionTitleKey = null;
+    editingCriterionTitulo = '';
     editingCriterionTexto = '';
     editingCriterionBlocos = [];
     renderAvaliacaoList();
@@ -2967,7 +2965,9 @@ function handleCriterionTitleKeydown(event, criterionKey) {
 async function salvarTituloCriterio(criterionKey) {
     if (viewerCanDeleteInscricoes !== true || savingCriterionTitleKey) return;
     const input = document.getElementById(`criterionTitleInput-${obterSufixoRubrica(criterionKey)}`);
-    const novoTitulo = String(input?.value || '').trim();
+    // O rascunho é a fonte do título: ler só do input perdia o que foi
+    // digitado quando a lista era redesenhada ao trocar um bloco.
+    const novoTitulo = String(editingCriterionTitulo || input?.value || '').trim();
     if (!novoTitulo) {
         alert('O título do critério não pode ficar vazio.');
         input?.focus();
@@ -2975,55 +2975,76 @@ async function salvarTituloCriterio(criterionKey) {
     }
     savingCriterionTitleKey = criterionKey;
     renderAvaliacaoList();
+    const blocosSalvar = [...new Set(editingCriterionBlocos.filter(Boolean))];
     try {
-        const endpoint = ehCriterioCustomizado(criterionKey) ? '/api/criteria/custom' : '/api/criteria/titles';
-        const body = { key: criterionKey, title: novoTitulo };
+        const patchJson = async (endpoint, body) => {
+            const response = await fetch(endpoint, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.status === 401) {
+                limparSessaoAvaliador();
+                location.reload();
+                return null;
+            }
+            if (response.status === 403) {
+                viewerCanDeleteInscricoes = false;
+                editingCriterionTitleKey = null;
+                editingCriterionTitulo = '';
+                editingCriterionTexto = '';
+                editingCriterionBlocos = [];
+                savingCriterionTitleKey = null;
+                renderAvaliacaoList();
+                alert(data.error || 'Sem permissão para editar os critérios.');
+                return null;
+            }
+            if (!response.ok || !data.success) {
+                throw new Error(data.error || 'Não foi possível salvar o critério.');
+            }
+            return data;
+        };
         if (ehCriterioCustomizado(criterionKey)) {
-            body.texto = editingCriterionTexto;
-            const blocosSalvar = [...new Set(editingCriterionBlocos.filter(Boolean))];
-            body.blocos = blocosSalvar;
-            body.bloco = blocosSalvar[0] || '';
-        }
-        const response = await fetch(endpoint, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        });
-        const data = await response.json().catch(() => ({}));
-        if (response.status === 401) {
-            limparSessaoAvaliador();
-            location.reload();
-            return;
-        }
-        if (response.status === 403) {
-            viewerCanDeleteInscricoes = false;
-            editingCriterionTitleKey = null;
-            editingCriterionTexto = '';
-            editingCriterionBlocos = [];
-            savingCriterionTitleKey = null;
-            renderAvaliacaoList();
-            alert(data.error || 'Sem permissão para editar os títulos dos critérios.');
-            return;
-        }
-        if (!response.ok || !data.success) {
-            throw new Error(data.error || 'Não foi possível salvar o título do critério.');
-        }
-        if (ehCriterioCustomizado(criterionKey)) {
+            const data = await patchJson('/api/criteria/custom', {
+                key: criterionKey,
+                title: novoTitulo,
+                texto: editingCriterionTexto,
+                blocos: blocosSalvar,
+                bloco: blocosSalvar[0] || ''
+            });
+            if (!data) return;
             if (Array.isArray(data.criteria)) {
                 customCriteria = data.criteria;
             } else {
                 customCriteria = customCriteria.map(c => {
                     if (c.key !== criterionKey) return c;
-                    const blocosSalvar = [...new Set(editingCriterionBlocos.filter(Boolean))];
                     return { ...c, title: novoTitulo, texto: editingCriterionTexto, bloco: blocosSalvar[0] || '', blocos: blocosSalvar };
                 });
             }
-        } else if (data.titles && typeof data.titles === 'object') {
-            criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...data.titles };
         } else {
-            criterionTitles[criterionKey] = novoTitulo;
+            const dataTitulos = await patchJson('/api/criteria/titles', { key: criterionKey, title: novoTitulo });
+            if (!dataTitulos) return;
+            if (dataTitulos.titles && typeof dataTitulos.titles === 'object') {
+                criterionTitles = { ...CRITERION_TITLES_DEFAULT, ...dataTitulos.titles };
+            } else {
+                criterionTitles[criterionKey] = novoTitulo;
+            }
+            // Texto e blocos dos critérios padrão ficam em outra chave.
+            const dataDetalhes = await patchJson('/api/criteria/details', {
+                key: criterionKey,
+                texto: editingCriterionTexto,
+                blocos: blocosSalvar
+            });
+            if (!dataDetalhes) return;
+            if (dataDetalhes.details && typeof dataDetalhes.details === 'object') {
+                criterionDetails = dataDetalhes.details;
+            } else {
+                criterionDetails = { ...criterionDetails, [criterionKey]: { texto: editingCriterionTexto, blocos: blocosSalvar } };
+            }
         }
         editingCriterionTitleKey = null;
+        editingCriterionTitulo = '';
         editingCriterionTexto = '';
         editingCriterionBlocos = [];
     } catch (error) {
