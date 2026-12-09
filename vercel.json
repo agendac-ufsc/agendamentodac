@@ -88,6 +88,10 @@
       "dest": "/api/[...path].js"
     },
     {
+      "src": "^/api/admin/arquivar-manual$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/admin/arquivadas$",
       "dest": "/api/[...path].js"
     },

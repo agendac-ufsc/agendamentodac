@@ -421,6 +421,46 @@ test('resumo arquivado preserva o original e não copia documentos ou dados exte
     assert.equal('termoDados' in archived, false);
 });
 
+test('arquivamento manual registra inscrição sem datas sem prova do calendário', () => {
+    const source = inscricao({
+        id: 'forms_teste_mostra_3',
+        legacyId: 'forms_teste_mostra',
+        etapas: {},
+        calendarSynced: false,
+        timestamp: '2026-03-02T09:00:00.000Z'
+    });
+    const archived = criarRegistroArquivado(source, { ultimoEventoEm: null, eventos: [] }, agora);
+
+    assert.equal(archived.id, 'forms_teste_mostra_3');
+    assert.equal(archived.legacyId, 'forms_teste_mostra');
+    assert.equal(archived.eventName, source.evento);
+    assert.equal(archived.applicantEmail, source.email);
+    assert.equal(archived.lastEventEnd, null);
+    assert.deepEqual(archived.calendarEvents, []);
+    assert.equal('documentos' in archived, false);
+});
+
+test('ordena registro manual sem data após os registros com data', () => {
+    const html = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+    const source = extractFunction(html, 'ordenarRegistrosArquivo');
+    const ordenar = vm.runInNewContext(`(${source})`, {
+        findArchiveSourceRecord: item => item?.sourceRecord || null,
+        obterDatasEventoVisual: item => ({ dates: item?.sourceEventDates || [] }),
+        normalizarDataEventoVisual: value => {
+            const match = String(value || '').match(/(\d{4})-(\d{2})-(\d{2})/);
+            return match ? `${match[1]}-${match[2]}-${match[3]}` : '';
+        }
+    });
+    const registros = [
+        { id: 'manual-sem-data', lastEventEnd: null, calendarEvents: [] },
+        { id: 'novembro', lastEventEnd: '2026-11-09T22:00:00.000Z' },
+        { id: 'abril', lastEventEnd: '2026-04-15T22:00:00.000Z' }
+    ];
+
+    const ordenados = ordenar(registros);
+    assert.deepEqual(Array.from(ordenados, item => item.id), ['novembro', 'abril', 'manual-sem-data']);
+});
+
 test('remove registros arquivados pelos IDs atuais ou legados', () => {
     const registros = [
         { id: 'site_1', legacyId: 'forms_1' },

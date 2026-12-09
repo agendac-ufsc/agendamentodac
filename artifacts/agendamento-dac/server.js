@@ -4884,6 +4884,105 @@ app.post('/api/admin/arquivamento/sincronizar', requireAdminSession, async (_req
     }
 });
 
+app.post('/api/admin/arquivar-manual', requireAdminSession, async (req, res) => {
+    if (!redis) return res.status(503).json({ error: 'Armazenamento de inscrições indisponível.' });
+    const ids = Array.isArray(req.body?.ids)
+        ? [...new Set(req.body.ids.map(item => String(item || '').trim()).filter(Boolean))].slice(0, 500)
+        : [];
+    if (!ids.length) return res.status(400).json({ error: 'Informe ao menos uma inscrição para arquivar.' });
+
+    const lockToken = randomUUID();
+    const locked = await redis.set(ARQUIVAMENTO_LOCK_KEY, lockToken, { nx: true, ex: 180 });
+    if (!locked) {
+        return res.status(409).json({ error: 'Outro processo de arquivamento já está em andamento.' });
+    }
+    try {
+        const inscricoesRedis = await getAgendamentos();
+        let formsResult = { inscricoes: [], aviso: '' };
+        let avisoLegadas = '';
+        try {
+            if (!googleAuthClient) await initGoogleAuth();
+            if (!googleAuthClient) {
+                avisoLegadas = 'Autenticação do Google indisponível — inscrições do Forms não foram localizadas.';
+            } else {
+                const calendarIds = [...new Set([
+                    ...Object.values(CALENDAR_IDS),
+                    ...inscricoesRedis.map(obterCalendarIdInscricao)
+                ].filter(Boolean))];
+                const eventosPorCalendario = new Map();
+                await Promise.all(calendarIds.map(async calendarId => {
+                    eventosPorCalendario.set(calendarId, await listarEventosCalendarioParaArquivo(calendarId, new Date()));
+                }));
+                formsResult = await carregarInscricoesFormsLegadasParaArquivo(inscricoesRedis, eventosPorCalendario);
+                avisoLegadas = formsResult.aviso || '';
+            }
+        } catch (e) {
+            avisoLegadas = `Não foi possível consultar inscrições do Forms: ${e.message}`;
+        }
+
+        const todas = [...inscricoesRedis, ...formsResult.inscricoes];
+        const porId = new Map();
+        for (const inscricao of todas) {
+            if (inscricao?.id) porId.set(String(inscricao.id), inscricao);
+            if (inscricao?.legacyId) porId.set(String(inscricao.legacyId), inscricao);
+        }
+
+        const arquivadas = await getArchiveRecords();
+        const jaArquivadas = new Set(arquivadas
+            .filter(item => item?.archiveStatus === 'archived')
+            .flatMap(item => [item.id, item.legacyId].filter(Boolean).map(String)));
+        const resultados = [];
+        const naoEncontradas = [];
+        let novosArquivados = 0;
+        for (const id of ids) {
+            const inscricao = porId.get(id);
+            if (!inscricao) {
+                naoEncontradas.push(id);
+                continue;
+            }
+            const chave = String(inscricao.id || id);
+            if (jaArquivadas.has(chave) || (inscricao.legacyId && jaArquivadas.has(String(inscricao.legacyId)))) {
+                resultados.push({ id: chave, archived: true, alreadyArchived: true });
+                continue;
+            }
+            // Arquivamento manual: sem prova de datas do calendário.
+            // O registro fica sem lastEventEnd/calendarEvents e a aba Arquivo
+            // o exibe sem data, ordenado após os registros com data.
+            const registro = {
+                ...criarRegistroArquivado(inscricao, { ultimoEventoEm: null, eventos: [] }),
+                archiveStatus: 'archived',
+                uploadedFileCount: 0,
+                uploadedFileBytes: 0,
+                attachmentsCleanupStatus: 'complete',
+                attachmentsCleanupUnmanagedCount: 0,
+                arquivadoManual: true
+            };
+            arquivadas.push(registro);
+            jaArquivadas.add(chave);
+            if (inscricao.legacyId) jaArquivadas.add(String(inscricao.legacyId));
+            novosArquivados++;
+            resultados.push({ id: chave, archived: true, manual: true });
+            console.info(`[Arquivo] Inscrição ${chave} arquivada manualmente.`);
+        }
+        if (novosArquivados > 0) await atualizarInscricoesArquivadas(arquivadas);
+        res.json({
+            success: naoEncontradas.length === 0,
+            archived: resultados.filter(item => item.archived).length,
+            results: resultados,
+            notFound: naoEncontradas,
+            warnings: avisoLegadas ? [avisoLegadas] : []
+        });
+    } catch (error) {
+        console.error('❌ [Arquivo] Falha ao arquivar manualmente:', error.message);
+        res.status(500).json({ error: 'Não foi possível arquivar as inscrições.' });
+    } finally {
+        const lockAtual = await redis.get(ARQUIVAMENTO_LOCK_KEY).catch(() => null);
+        if (String(lockAtual || '') === lockToken) {
+            await redis.del(ARQUIVAMENTO_LOCK_KEY).catch(() => null);
+        }
+    }
+});
+
 app.get('/api/admin/arquivadas/:id/termo.pdf', requireAdminSession, async (req, res) => {
     try {
         if (!blobStorageReady) return res.status(503).send('Armazenamento privado indisponível.');

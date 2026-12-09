@@ -290,6 +290,10 @@
                 <i id="iconeOficializar" class="fas fa-calendar-check"></i>
                 <span id="textoOficializar">Oficializar horários</span> (<span id="countSelecionados">0</span>)
             </button>
+            <button class="btn-top" id="btnArquivarInscricoes" onclick="arquivarInscricoesSelecionadas()" style="display:none;background:#6d28d9;color:#fff;border-color:#6d28d9" title="Mover as inscrições selecionadas para a aba Arquivo, mesmo sem datas no calendário">
+                <i class="fas fa-archive"></i>
+                <span id="textoArquivar">Arquivar selecionadas</span> (<span id="countArquivar">0</span>)
+            </button>
         </div>
         <div class="results-count" id="resultsCount"></div>
         <div class="table-wrap">
@@ -2178,6 +2182,11 @@ function updateSelCount() {
             ? `<i class="fas fa-trash"></i> Excluir somente os selecionados (${checked})`
             : '<i class="fas fa-trash"></i> Excluir Tudo';
     }
+    const btnArquivar = document.getElementById('btnArquivarInscricoes');
+    if (btnArquivar) {
+        btnArquivar.style.display = checked > 0 && userRole === 'admin' ? 'flex' : 'none';
+        document.getElementById('countArquivar').textContent = checked;
+    }
 }
 
 function toggleCheckAll() {
@@ -3420,6 +3429,43 @@ async function alternarOficializacaoSelecionadas() {
             : `✅ Oficialização revertida para ${result.updated || ids.length} inscrição(ões).`);
     } catch (error) {
         alert('Erro ao atualizar os horários: ' + error.message);
+    } finally {
+        btn.disabled = false;
+        updateSelCount();
+    }
+}
+
+async function arquivarInscricoesSelecionadas() {
+    const inscricoes = obterInscricoesSelecionadas();
+    const ids = [...new Set(inscricoes.map(item => String(item.id)))];
+    if (!ids.length) { alert('Selecione ao menos uma inscrição.'); return; }
+
+    const mensagem = `Arquivar ${ids.length} inscrição(ões) selecionada(s)?\n\nElas sairão da lista de inscrições e passarão para a aba Arquivo, mesmo sem datas no calendário.`;
+    if (!(await showConfirmDialog(mensagem))) return;
+
+    const btn = document.getElementById('btnArquivarInscricoes');
+    btn.disabled = true;
+    try {
+        const response = await fetch('/api/admin/arquivar-manual', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.success !== true) {
+            throw new Error(result.error || 'Não foi possível arquivar as inscrições.');
+        }
+
+        inscricoesSelecionadas.clear();
+        document.getElementById('checkAll').checked = false;
+        document.querySelectorAll('.insc-check').forEach(check => { check.checked = false; });
+        updateSelCount();
+        loadData();
+        const arquivadas = result.archived || 0;
+        const naoEncontradas = Array.isArray(result.notFound) ? result.notFound.length : 0;
+        alert(`✅ ${arquivadas} inscrição(ões) arquivada(s).${naoEncontradas ? ` ${naoEncontradas} não encontrada(s).` : ''} Veja na aba Arquivo.`);
+    } catch (error) {
+        alert('Erro ao arquivar: ' + error.message);
     } finally {
         btn.disabled = false;
         updateSelCount();
