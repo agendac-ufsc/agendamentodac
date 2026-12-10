@@ -1308,3 +1308,77 @@ test('lista principal mostra como Avaliado (verde) e desce a inscrição avaliad
     assert.match(nodes.avaliacaoList.innerHTML, /EVENTO PENDENTE/);
     assert.doesNotMatch(nodes.avaliacaoList.innerHTML, /COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC/);
 });
+
+test('com mínimo 2, avaliação de outro avaliador não conclui para mim, mas a minha desce para mim', () => {
+    const slam = {
+        primeiraEtapa: {
+            id: '1789407362501',
+            evento: 'Competição Estadual de Poesia Falada - Slam SC',
+            nome: 'David da Silva Anjos',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const pendente = {
+        primeiraEtapa: {
+            id: 'pendente-1',
+            evento: 'Evento pendente',
+            nome: 'Grupo pendente',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const scoresCache = {
+        '1789407362501': [avaliacaoTatianaFinalizada('1789407362501', '2026-10-20T00:00:00.000Z')],
+        'pendente-1': []
+    };
+
+    // Para o Cristiano (ainda não avaliou): 1/2 não conclui — azul e pendente.
+    const comoCristiano = renderListaAvaliacao({
+        viewerEmail: 'cristiano.mariano@grad.ufsc.br',
+        proposals: [slam, pendente],
+        scoresCache,
+        avaliacoesNecessarias: 2
+    });
+    const cardSlamCristiano = cardDaLista(
+        comoCristiano.nodes.avaliacaoList.innerHTML,
+        'COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC'
+    );
+    assert.match(cardSlamCristiano, /btn-refresh/);
+    assert.match(cardSlamCristiano, /Pendente/);
+    assert.match(cardSlamCristiano, /1\/2 avaliações finalizadas/);
+    comoCristiano.nodes.filterStatusAv.value = 'avaliado';
+    comoCristiano.render();
+    assert.equal(comoCristiano.nodes.resultsCount.textContent, 'Exibindo 0 de 2 inscrição(ões)');
+
+    // Para a Tatiana (avaliou): verde "Avaliado por mim" e desce, mesmo sem concluir.
+    const comoTatiana = renderListaAvaliacao({
+        viewerEmail: 'tatiana.raquel@ufsc.br',
+        proposals: [slam, pendente],
+        scoresCache,
+        avaliacoesNecessarias: 2
+    });
+    const htmlTatiana = comoTatiana.nodes.avaliacaoList.innerHTML;
+    assert.ok(
+        htmlTatiana.indexOf('EVENTO PENDENTE') < htmlTatiana.indexOf('COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC'),
+        'minha avaliação finalizada desce para mim mesmo sem atingir o mínimo'
+    );
+    const cardSlamTatiana = cardDaLista(htmlTatiana, 'COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC');
+    assert.match(cardSlamTatiana, /btn-avaliado/);
+    assert.match(cardSlamTatiana, /Avaliado por mim/);
+
+    // Quando o Cristiano avalia também, 2/2 conclui para os dois.
+    scoresCache['1789407362501'].push({
+        evaluatorEmail: 'cristiano.mariano@grad.ufsc.br',
+        inscriptionId: '1789407362501',
+        finalized: true,
+        finalizedAt: '2026-12-10T00:00:00.000Z',
+        scoresJson: { __nivel_avaliacao: 2 }
+    });
+    comoCristiano.nodes.filterStatusAv.value = '';
+    comoCristiano.render();
+    const cardSlamConcluido = cardDaLista(
+        comoCristiano.nodes.avaliacaoList.innerHTML,
+        'COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC'
+    );
+    assert.match(cardSlamConcluido, /btn-avaliado/);
+    assert.match(cardSlamConcluido, /Avaliado por mim/);
+});

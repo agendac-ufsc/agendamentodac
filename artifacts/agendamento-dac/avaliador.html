@@ -1144,19 +1144,29 @@ function renderAvaliacaoList() {
     const filtered = inscricoesAtivas.filter(item => {
         const p = item.primeiraEtapa;
         if (!p) return false;
+        const myAvFinalizada = avaliacaoFinalizada(obterMinhaAvaliacao(item));
         const concluida = obterConclusaoInscricao(item).concluida;
+        // "Avaliado" na lista é a minha avaliação finalizada OU a inscrição
+        // concluída por qualquer avaliador (mínimo atingido). Com mínimo 2, por
+        // exemplo, a avaliação da Tatiana não conclui para mim — continuo com
+        // "Pendente" até avaliar também; para ela, já aparece "Avaliado por mim".
+        const resolvida = myAvFinalizada || concluida;
         const matchQ = !q || (p.evento||'').toLowerCase().includes(q) || (p.nome||'').toLowerCase().includes(q);
         const matchLocal = !filterLocal || (p.localNome||'').toLowerCase().includes(filterLocal.toLowerCase());
         const matchStatus = !filterStatus
-            || (filterStatus === 'pendente' && !concluida)
-            || (filterStatus === 'avaliado' && concluida);
+            || (filterStatus === 'pendente' && !resolvida)
+            || (filterStatus === 'avaliado' && resolvida);
         return matchQ && matchLocal && matchStatus;
     });
     filtered.sort((itemA, itemB) => {
+        const avaliacaoA = obterMinhaAvaliacao(itemA);
+        const avaliacaoB = obterMinhaAvaliacao(itemB);
         const conclusaoA = obterConclusaoInscricao(itemA);
         const conclusaoB = obterConclusaoInscricao(itemB);
-        if (conclusaoA.concluida !== conclusaoB.concluida) return conclusaoA.concluida ? 1 : -1;
-        if (conclusaoA.concluida) {
+        const resolvidaA = avaliacaoFinalizada(avaliacaoA) || conclusaoA.concluida;
+        const resolvidaB = avaliacaoFinalizada(avaliacaoB) || conclusaoB.concluida;
+        if (resolvidaA !== resolvidaB) return resolvidaA ? 1 : -1;
+        if (resolvidaA) {
             if (conclusaoA.atualizada !== conclusaoB.atualizada) return conclusaoA.atualizada - conclusaoB.atualizada;
         }
         return allUnificados.indexOf(itemA) - allUnificados.indexOf(itemB);
