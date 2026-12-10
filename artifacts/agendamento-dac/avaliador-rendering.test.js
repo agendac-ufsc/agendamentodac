@@ -1095,3 +1095,216 @@ test('avaliação finalizada de inscrição arquivada aparece na aba mesmo sendo
     assert.equal(nodes.classificacaoTabCount.textContent, '1');
     assert.match(nodes.classificacaoRows.innerHTML, /Proposta arquivada/);
 });
+
+// --- Lista principal: conclusão independe de quem avaliou ---
+
+const conclusaoFunctionNames = [
+    'obterCriterioEliminatorioReprovado',
+    'obterDesclassificacaoProposta',
+    'avaliacaoFinalizada',
+    'obterIdInscricaoAvaliador',
+    'obterInscricoesAtivas',
+    'obterMinhaAvaliacao',
+    'obterTotalNecessarioAvaliacoes',
+    'obterConclusaoInscricao',
+    'renderAvaliacaoList'
+];
+
+function renderListaAvaliacao({
+    viewerEmail,
+    proposals,
+    scoresCache,
+    avaliacoesNecessarias = 1
+}) {
+    const nodes = {
+        searchAvalia: { value: '' },
+        filterLocalAv: { value: '' },
+        filterStatusAv: { value: '' },
+        avaliacaoList: { innerHTML: '' },
+        resultsCount: { textContent: '' }
+    };
+    const context = {
+        document: { getElementById: id => nodes[id] || null },
+        RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+        RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+        viewerEmail,
+        scoresCache,
+        allUnificados: proposals,
+        avaliacoesNecessarias,
+        openAvaliacaoIndex: null,
+        inscricoesSelecionadasAvaliador: new Set(),
+        inscricoesCanceladasAvaliador: new Set(),
+        escapeHtml: valor => String(valor ?? ''),
+        escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;'),
+        // Auxiliares incidentais da renderização (não a lógica sob teste):
+        // o botão/selo/ordem/filtro não dependem deles.
+        atualizarControlesSelecaoAvaliador: () => {},
+        renderInscricoesCanceladas: () => {},
+        renderClassificacaoList: () => {},
+        avaliacaoCompleta: () => true,
+        calcularPontuacaoObtida: () => 10,
+        formatarPontuacao: valor => String(valor),
+        formatarPontuacaoMaxima: () => '12'
+    };
+    const source = conclusaoFunctionNames.map(extractFunction).join('\n');
+    vm.runInNewContext(`${source}\nrenderAvaliacaoList();`, context);
+    return { nodes, render: () => context.renderAvaliacaoList() };
+}
+
+function cardDaLista(html, nomeMaiusculo) {
+    const cards = html.split('<div class="av-card');
+    const card = cards.find(parte => parte.includes(`<h4>${nomeMaiusculo}</h4>`));
+    assert.ok(card, `cartão de ${nomeMaiusculo} deve existir na lista`);
+    return card;
+}
+
+const avaliacaoTatianaFinalizada = (id, finalizedAt) => ({
+    evaluatorEmail: 'tatiana.raquel@ufsc.br',
+    inscriptionId: id,
+    finalized: true,
+    finalizedAt,
+    scoresJson: {
+        __nivel_avaliacao: 2,
+        __nivel_avaliacao_812: 2,
+        __nivel_avaliacao_813: 2,
+        __nivel_avaliacao_814: 2,
+        __nivel_avaliacao_815: 2,
+        __nivel_avaliacao_818: 2
+    }
+});
+
+test('obterConclusaoInscricao conclui pelo número necessário, não por quem avaliou', () => {
+    const context = {
+        RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+        RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+        scoresCache: {
+            'com-uma': [avaliacaoTatianaFinalizada('com-uma', '2026-10-20T00:00:00.000Z')],
+            'sem-nenhuma': [],
+            'abaixo-do-minimo': [avaliacaoTatianaFinalizada('abaixo-do-minimo', '2026-10-20T00:00:00.000Z')],
+            'reprovada': [{
+                evaluatorEmail: 'tatiana.raquel@ufsc.br',
+                inscriptionId: 'reprovada',
+                finalized: true,
+                scoresJson: { __nivel_avaliacao: 2, __nivel_avaliacao_812: 0 }
+            }]
+        },
+        avaliacoesNecessarias: 1,
+        obterIdInscricaoAvaliador: item => String(item?.primeiraEtapa?.id || '')
+    };
+    const source = [
+        extractFunction('obterCriterioEliminatorioReprovado'),
+        extractFunction('obterDesclassificacaoProposta'),
+        extractFunction('avaliacaoFinalizada'),
+        extractFunction('obterTotalNecessarioAvaliacoes'),
+        extractFunction('obterConclusaoInscricao')
+    ].join('\n');
+    const { obterConclusaoInscricao } = vm.runInNewContext(
+        `${source}\n({ obterConclusaoInscricao })`,
+        context
+    );
+    const item = id => ({ primeiraEtapa: { id } });
+
+    assert.equal(obterConclusaoInscricao(item('com-uma')).concluida, true);
+    assert.equal(obterConclusaoInscricao(item('sem-nenhuma')).concluida, false);
+    assert.equal(obterConclusaoInscricao(item('reprovada')).concluida, true);
+    assert.equal(
+        obterConclusaoInscricao(item('com-uma')).atualizada,
+        Date.parse('2026-10-20T00:00:00.000Z')
+    );
+
+    // Com mínimo 3, uma finalizada não basta; três bastam.
+    context.avaliacoesNecessarias = 3;
+    assert.equal(obterConclusaoInscricao(item('abaixo-do-minimo')).concluida, false);
+    context.scoresCache['abaixo-do-minimo'] = [
+        avaliacaoTatianaFinalizada('abaixo-do-minimo', '2026-10-20T00:00:00.000Z'),
+        { ...avaliacaoTatianaFinalizada('abaixo-do-minimo', '2026-10-21T00:00:00.000Z'), evaluatorEmail: 'outro@exemplo.invalid' },
+        { ...avaliacaoTatianaFinalizada('abaixo-do-minimo', '2026-10-22T00:00:00.000Z'), evaluatorEmail: 'terceiro@exemplo.invalid' }
+    ];
+    assert.equal(obterConclusaoInscricao(item('abaixo-do-minimo')).concluida, true);
+});
+
+test('lista principal mostra como Avaliado (verde) e desce a inscrição avaliada por outro avaliador', () => {
+    const slam = {
+        primeiraEtapa: {
+            id: '1789407362501',
+            evento: 'Competição Estadual de Poesia Falada - Slam SC',
+            nome: 'David da Silva Anjos',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const pendente = {
+        primeiraEtapa: {
+            id: 'pendente-1',
+            evento: 'Evento pendente',
+            nome: 'Grupo pendente',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const rascunho = {
+        primeiraEtapa: {
+            id: 'rascunho-1',
+            evento: 'Evento rascunho',
+            nome: 'Grupo rascunho',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const { nodes, render } = renderListaAvaliacao({
+        viewerEmail: 'cristiano.mariano@grad.ufsc.br',
+        proposals: [slam, pendente, rascunho],
+        scoresCache: {
+            '1789407362501': [avaliacaoTatianaFinalizada('1789407362501', '2026-10-20T00:00:00.000Z')],
+            'pendente-1': [],
+            'rascunho-1': [
+                avaliacaoTatianaFinalizada('rascunho-1', '2026-10-21T00:00:00.000Z'),
+                {
+                    evaluatorEmail: 'cristiano.mariano@grad.ufsc.br',
+                    inscriptionId: 'rascunho-1',
+                    finalized: false,
+                    scoresJson: { __nivel_avaliacao: 2 }
+                }
+            ]
+        }
+    });
+    const html = nodes.avaliacaoList.innerHTML;
+
+    // Concluídas descem: a pendente fica antes das duas concluídas.
+    assert.ok(
+        html.indexOf('EVENTO PENDENTE') < html.indexOf('COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC'),
+        'inscrição avaliada por outro avaliador deve descer para a base'
+    );
+    assert.ok(
+        html.indexOf('EVENTO PENDENTE') < html.indexOf('EVENTO RASCUNHO'),
+        'inscrição concluída por outro avaliador deve descer mesmo com rascunho próprio'
+    );
+
+    const cardSlam = cardDaLista(html, 'COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC');
+    assert.match(cardSlam, /btn-avaliado/);
+    assert.match(cardSlam, /Avaliado<\/span>/);
+    assert.doesNotMatch(cardSlam, /btn-refresh/);
+    assert.doesNotMatch(cardSlam, /Avaliado por mim/);
+
+    const cardPendente = cardDaLista(html, 'EVENTO PENDENTE');
+    assert.match(cardPendente, /btn-refresh/);
+    assert.match(cardPendente, /Avaliar/);
+    assert.match(cardPendente, /Pendente/);
+
+    // Conclusão por outro avaliador vence o rascunho próprio ("Pronta para confirmar").
+    const cardRascunho = cardDaLista(html, 'EVENTO RASCUNHO');
+    assert.match(cardRascunho, /btn-avaliado/);
+    assert.doesNotMatch(cardRascunho, /Pronta para confirmar/);
+
+    assert.equal(nodes.resultsCount.textContent, 'Exibindo 3 de 3 inscrição(ões)');
+
+    // Filtros passam a usar a conclusão (qualquer avaliador), não só a própria.
+    nodes.filterStatusAv.value = 'avaliado';
+    render();
+    assert.equal(nodes.resultsCount.textContent, 'Exibindo 2 de 3 inscrição(ões)');
+    assert.match(nodes.avaliacaoList.innerHTML, /COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC/);
+    assert.doesNotMatch(nodes.avaliacaoList.innerHTML, /EVENTO PENDENTE/);
+
+    nodes.filterStatusAv.value = 'pendente';
+    render();
+    assert.equal(nodes.resultsCount.textContent, 'Exibindo 1 de 3 inscrição(ões)');
+    assert.match(nodes.avaliacaoList.innerHTML, /EVENTO PENDENTE/);
+    assert.doesNotMatch(nodes.avaliacaoList.innerHTML, /COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC/);
+});

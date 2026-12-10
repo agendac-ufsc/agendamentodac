@@ -958,6 +958,34 @@ function obterDesclassificacaoProposta(avaliacoes = []) {
     return criterios.length ? { ...criterios[0], itens: criterios.map(criterio => criterio.item) } : null;
 }
 
+function obterTotalNecessarioAvaliacoes() {
+    const total = Number.parseInt(avaliacoesNecessarias, 10);
+    return Number.isFinite(total) && total > 0 ? total : 1;
+}
+
+// Estado de conclusão da inscrição para a lista principal: não depende de quem
+// avaliou, e sim de a inscrição já ter o número necessário de avaliações
+// finalizadas (a mesma regra da homologação) ou estar desclassificada por um
+// item eliminatório. Antes a lista usava só a avaliação do próprio avaliador
+// (myAvFinalizada), então uma inscrição avaliada por outra pessoa continuava
+// com o botão azul "Avaliar" e o selo "Pendente" para quem não tinha avaliado.
+function obterConclusaoInscricao(item) {
+    const id = obterIdInscricaoAvaliador(item);
+    const avaliacoes = Array.isArray(scoresCache[id]) ? scoresCache[id] : [];
+    const finalizadas = avaliacoes.filter(avaliacao => avaliacaoFinalizada(avaliacao));
+    const desclassificacao = obterDesclassificacaoProposta(avaliacoes);
+    const atualizada = finalizadas.reduce((max, avaliacao) => Math.max(
+        max,
+        Date.parse(avaliacao.finalizedAt || avaliacao.updatedAt || '') || 0
+    ), 0);
+    return {
+        concluida: Boolean(desclassificacao) || finalizadas.length >= obterTotalNecessarioAvaliacoes(),
+        quantidadeFinalizadas: finalizadas.length,
+        desclassificacao,
+        atualizada
+    };
+}
+
 function podeContinuarAvaliacao(
     resultadoItem817,
     avaliacoes = [],
@@ -1116,25 +1144,20 @@ function renderAvaliacaoList() {
     const filtered = inscricoesAtivas.filter(item => {
         const p = item.primeiraEtapa;
         if (!p) return false;
-        const myAv = obterMinhaAvaliacao(item);
-        const myAvFinalizada = avaliacaoFinalizada(myAv);
+        const concluida = obterConclusaoInscricao(item).concluida;
         const matchQ = !q || (p.evento||'').toLowerCase().includes(q) || (p.nome||'').toLowerCase().includes(q);
         const matchLocal = !filterLocal || (p.localNome||'').toLowerCase().includes(filterLocal.toLowerCase());
         const matchStatus = !filterStatus
-            || (filterStatus === 'pendente' && !myAvFinalizada)
-            || (filterStatus === 'avaliado' && myAvFinalizada);
+            || (filterStatus === 'pendente' && !concluida)
+            || (filterStatus === 'avaliado' && concluida);
         return matchQ && matchLocal && matchStatus;
     });
     filtered.sort((itemA, itemB) => {
-        const avaliacaoA = obterMinhaAvaliacao(itemA);
-        const avaliacaoB = obterMinhaAvaliacao(itemB);
-        const finalizadaA = avaliacaoFinalizada(avaliacaoA);
-        const finalizadaB = avaliacaoFinalizada(avaliacaoB);
-        if (finalizadaA !== finalizadaB) return finalizadaA ? 1 : -1;
-        if (finalizadaA) {
-            const atualizadaA = Date.parse(avaliacaoA.finalizedAt || avaliacaoA.updatedAt || '') || 0;
-            const atualizadaB = Date.parse(avaliacaoB.finalizedAt || avaliacaoB.updatedAt || '') || 0;
-            if (atualizadaA !== atualizadaB) return atualizadaA - atualizadaB;
+        const conclusaoA = obterConclusaoInscricao(itemA);
+        const conclusaoB = obterConclusaoInscricao(itemB);
+        if (conclusaoA.concluida !== conclusaoB.concluida) return conclusaoA.concluida ? 1 : -1;
+        if (conclusaoA.concluida) {
+            if (conclusaoA.atualizada !== conclusaoB.atualizada) return conclusaoA.atualizada - conclusaoB.atualizada;
         }
         return allUnificados.indexOf(itemA) - allUnificados.indexOf(itemB);
     });
@@ -1156,8 +1179,10 @@ function renderAvaliacaoList() {
         const idx = allUnificados.indexOf(item);
         const id = obterIdInscricaoAvaliador(item);
         const avs = scoresCache[id] || [];
-        const avaliacoesFinalizadas = avs.filter(av => avaliacaoFinalizada(av)).length;
-        const desclassificacao = obterDesclassificacaoProposta(avs);
+        const conclusao = obterConclusaoInscricao(item);
+        const avaliacoesFinalizadas = conclusao.quantidadeFinalizadas;
+        const desclassificacao = conclusao.desclassificacao;
+        const inscricaoConcluida = conclusao.concluida;
         const myAv = obterMinhaAvaliacao(item);
         const myAvFinalizada = avaliacaoFinalizada(myAv);
         const myAvProntaParaFinalizar = Boolean(myAv && avaliacaoCompleta(myAv.scoresJson || {}));
@@ -1167,7 +1192,9 @@ function renderAvaliacaoList() {
             ? `<span class="av-status rejected"><i class="fas fa-ban"></i> Reprovada · item ${escapeHtml(desclassificacao.item)}</span>`
             : (myAvFinalizada
                 ? `<span class="av-status done"><i class="fas fa-check"></i> Avaliado por mim</span>`
-                : `<span class="av-status">${myAvProntaParaFinalizar ? 'Pronta para confirmar' : (myAv ? 'Em andamento' : 'Pendente')}</span>`);
+                : (inscricaoConcluida
+                    ? `<span class="av-status done"><i class="fas fa-check"></i> Avaliado</span>`
+                    : `<span class="av-status">${myAvProntaParaFinalizar ? 'Pronta para confirmar' : (myAv ? 'Em andamento' : 'Pendente')}</span>`));
         const podeCorrigirReprovacao = Boolean(
             desclassificacao && obterCriterioEliminatorioReprovado(myAv?.scoresJson)
         );
@@ -1175,7 +1202,9 @@ function renderAvaliacaoList() {
             ? { classe: 'btn-reprovada', icone: 'fa-ban', rotulo: podeCorrigirReprovacao ? 'Corrigir reprovação' : 'Ver reprovação', aria: podeCorrigirReprovacao ? 'Corrigir item eliminatório que reprovei' : `Ver reprovação automática pelo item ${desclassificacao.item}` }
             : (myAvFinalizada
                 ? { classe: 'btn-avaliado', icone: 'fa-check-circle', rotulo: 'Avaliado', aria: 'Editar avaliação' }
-                : { classe: 'btn-refresh', icone: 'fa-star', rotulo: 'Avaliar', aria: 'Avaliar inscrição' });
+                : (inscricaoConcluida
+                    ? { classe: 'btn-avaliado', icone: 'fa-check-circle', rotulo: 'Avaliado', aria: 'Ver avaliação' }
+                    : { classe: 'btn-refresh', icone: 'fa-star', rotulo: 'Avaliar', aria: 'Avaliar inscrição' }));
         const aberta = openAvaliacaoIndex === idx;
         html += `
         <div class="av-card${aberta ? ' open' : ''}">
