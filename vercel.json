@@ -44,6 +44,10 @@
       "dest": "/api/[...path].js"
     },
     {
+      "src": "^/api/finalized-assessments$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/evaluator/cancelled-inscriptions$",
       "dest": "/api/[...path].js"
     },

@@ -493,6 +493,7 @@ let currentAvaliacaoIndex = null;
 let currentAvaliacaoScores = {};
 let scoresCache = {}; // {inscricaoId: [avaliacoes]}
 let myAssessmentsCache = null; // fallback persistente das avaliações do avaliador atual
+let allFinalizedAssessmentsCache = null; // avaliações finalizadas de todos os avaliadores, incluindo as de inscrições arquivadas (arquivar não descarta a inscrição: a avaliação segue normal e entra no relatório final)
 let openAvaliacaoIndex = null;
 let desclassificacaoAutomaticaEmAndamento = null;
 let avaliadorTabAtiva = 'avaliacoes';
@@ -882,6 +883,16 @@ async function loadData() {
             // a lista principal continua sendo a fonte de fallback temporário.
             myAssessmentsCache = null;
         }
+        try {
+            const finalizadasResponse = await fetch('/api/finalized-assessments', { cache: 'no-store' });
+            if (!finalizadasResponse.ok) throw new Error('Não foi possível carregar as avaliações finalizadas.');
+            const finalizadas = await finalizadasResponse.json();
+            allFinalizedAssessmentsCache = Array.isArray(finalizadas) ? finalizadas : [];
+        } catch (e) {
+            // Sem a lista global, a aba Avaliações mostra só a lista ativa e as
+            // avaliações do próprio avaliador; as de arquivadas ficam de fora.
+            allFinalizedAssessmentsCache = null;
+        }
         renderAvaliacaoList();
     } catch (e) {
         document.getElementById('avaliacaoList').innerHTML = '<div class="error-msg">Erro ao carregar inscrições. Tente novamente.</div>';
@@ -899,9 +910,14 @@ function obterMinhaAvaliacao(item) {
 
 function avaliacaoFinalizada(avaliacao) {
     const scores = avaliacao?.scoresJson || {};
+    // A completude é validada pelo servidor no momento da finalização, então um
+    // finalized=true gravado continua válido mesmo que a rubrica ganhe critérios
+    // depois. Revalidar aqui contra a rubrica atual "des-finalizava" avaliações
+    // antigas sempre que um critério novo era criado. A completude só é
+    // (re)conferida para avaliações ainda não finalizadas, via avaliacaoCompleta.
     return Boolean(
         obterCriterioEliminatorioReprovado(scores)
-        || (avaliacao?.finalized === true && avaliacaoCompleta(scores))
+        || avaliacao?.finalized === true
     );
 }
 
@@ -1355,6 +1371,12 @@ function obterClassificacoesAvaliadas() {
     });
     if (Array.isArray(myAssessmentsCache)) {
         myAssessmentsCache.forEach(avaliacao => adicionarAvaliacao(avaliacao));
+    }
+    // Avaliações finalizadas de qualquer avaliador, incluindo as de inscrições
+    // arquivadas: arquivar só tira a inscrição da lista ativa, não descarta a
+    // avaliação — ela segue na aba e no relatório final.
+    if (Array.isArray(allFinalizedAssessmentsCache)) {
+        allFinalizedAssessmentsCache.forEach(avaliacao => adicionarAvaliacao(avaliacao));
     }
 
     const avaliadas = [...avaliacoesPorInscricao.entries()].flatMap(([id, registros]) => {

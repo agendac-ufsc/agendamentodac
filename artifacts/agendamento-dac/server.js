@@ -7098,6 +7098,19 @@ app.get('/api/my-assessments', async (req, res) => {
     }
 });
 
+app.get('/api/finalized-assessments', async (req, res) => {
+    if (!assessmentStore) return res.status(503).json({ error: 'Armazenamento de avaliações indisponível.' });
+    try {
+        const avaliacoes = await assessmentStore.getAllFinalized();
+        res.json(avaliacoes.map(avaliacao => ({
+            ...avaliacao,
+            inscriptionSnapshot: normalizarSnapshotAvaliacao(avaliacao.inscriptionSnapshot) || null
+        })));
+    } catch (e) {
+        res.status(500).json({ error: 'Erro ao buscar as avaliações finalizadas.' });
+    }
+});
+
 app.get('/api/assessments/:inscriptionId', async (req, res) => {
     const { inscriptionId } = req.params;
     try {

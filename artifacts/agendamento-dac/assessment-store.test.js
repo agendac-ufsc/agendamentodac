@@ -277,3 +277,45 @@ test('recalcula a reprovação após uma correção e mantém outras reprovaçõ
     assert.equal(encontrarDesclassificacaoProposta(corrigida), null);
     assert.equal(encontrarDesclassificacaoProposta(aindaReprovada)?.item, '8.1.2');
 });
+
+test('lista global inclui finalizadas de todos os avaliadores e de registros legados, sem duplicar as já migradas', async () => {
+    const redis = new MemoryRedis();
+    const store = createAssessmentStore(redis);
+
+    await store.save({
+        inscriptionId: 'ativa-1',
+        evaluatorEmail: 'primeiro@exemplo.org',
+        scoresJson: { A: 2 },
+        finalized: true
+    });
+    await store.save({
+        inscriptionId: 'ativa-1',
+        evaluatorEmail: 'segundo@exemplo.org',
+        scoresJson: { A: 1 },
+        finalized: false
+    });
+    await redis.set('avaliacoes_arquivada-2', [{
+        inscriptionId: 'arquivada-2',
+        evaluatorEmail: 'Terceiro@exemplo.org',
+        scoresJson: { A: 2 },
+        finalized: true
+    }]);
+    await store.save({
+        inscriptionId: 'migrada-3',
+        evaluatorEmail: 'primeiro@exemplo.org',
+        scoresJson: { A: 2 },
+        finalized: true
+    });
+    await redis.set('avaliacoes_migrada-3', [{
+        inscriptionId: 'migrada-3',
+        evaluatorEmail: 'primeiro@exemplo.org',
+        scoresJson: { A: 2 },
+        finalized: true
+    }]);
+
+    const finalizadas = await store.getAllFinalized();
+    assert.deepEqual(
+        finalizadas.map(record => `${record.inscriptionId}:${record.evaluatorEmail}`).sort(),
+        ['arquivada-2:terceiro@exemplo.org', 'ativa-1:primeiro@exemplo.org', 'migrada-3:primeiro@exemplo.org']
+    );
+});

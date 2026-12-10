@@ -54,6 +54,7 @@ function renderClassificacoes({
     viewerEmail,
     scoresCache,
     myAssessmentsCache = [],
+    allFinalizedAssessmentsCache = [],
     proposals,
     avaliacoesNecessarias = 3,
     viewerCanDeleteInscricoes = false
@@ -73,6 +74,7 @@ function renderClassificacoes({
         viewerCanDeleteInscricoes,
         scoresCache,
         myAssessmentsCache,
+        allFinalizedAssessmentsCache,
         allUnificados: proposals,
         avaliacoesNecessarias,
         obterPropostasEmOrdem: () => proposals,
@@ -86,19 +88,14 @@ function renderClassificacoes({
     const helpers = [
         extractFunction('obterCriterioEliminatorioReprovado'),
         extractFunction('obterDesclassificacaoProposta'),
-        extractFunction('obterClassificacoesAvaliadas')
+        extractFunction('obterClassificacoesAvaliadas'),
+        // Usa a implementação real: a completude é validada pelo servidor ao
+        // finalizar, então um finalized=true gravado continua válido mesmo que a
+        // rubrica ganhe critérios depois (um stub com `complete` esconderia o bug).
+        extractFunction('avaliacaoFinalizada')
     ].join('\n');
-    const avaliacaoFinalizada = `
-        function avaliacaoFinalizada(avaliacao) {
-            const scores = avaliacao?.scoresJson || {};
-            return Boolean(
-                obterCriterioEliminatorioReprovado(scores)
-                || (avaliacao?.finalized === true && avaliacao?.complete === true)
-            );
-        }
-    `;
     vm.runInNewContext(
-        `${helpers}\n${avaliacaoFinalizada}\n${renderFunction[0]}\nrenderClassificacaoList();`,
+        `${helpers}\n${renderFunction[0]}\nrenderClassificacaoList();`,
         context
     );
     return nodes;
@@ -140,8 +137,7 @@ test('agrupa as avaliações finalizadas e calcula a média das pontuações', (
                 {
                     evaluatorEmail: 'terceiro@exemplo.invalid',
                     inscriptionId: 'proposal-42',
-                    finalized: true,
-                    complete: false,
+                    finalized: false,
                     scoresJson: { points: 90 }
                 }
             ]
@@ -1022,3 +1018,80 @@ test('critério padrão exibe o bloco de sempre, o texto fixo e a avaliação; p
 
 
 
+test('avaliação finalizada antes de um critério novo continua finalizada mesmo sem nota no critério novo', () => {
+    const context = {
+        RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+        RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812'
+    };
+    const source = [
+        extractFunction('obterCriterioEliminatorioReprovado'),
+        extractFunction('avaliacaoFinalizada')
+    ].join('\n');
+    const { avaliacaoFinalizada } = vm.runInNewContext(
+        `${source}\n({ avaliacaoFinalizada })`,
+        context
+    );
+
+    // Finalizada em outubro/novembro, com os 6 critérios 8.1.x, sem o critério
+    // personalizado criado depois: a rubrica atual a consideraria incompleta,
+    // mas o finalized gravado (validado pelo servidor na época) continua valendo.
+    const antiga = {
+        finalized: true,
+        scoresJson: {
+            __nivel_avaliacao: 2,
+            __nivel_avaliacao_812: 2,
+            __nivel_avaliacao_813: 2,
+            __nivel_avaliacao_814: 2,
+            __nivel_avaliacao_815: 2,
+            __nivel_avaliacao_818: 1
+        }
+    };
+    assert.equal(avaliacaoFinalizada(antiga), true);
+    assert.equal(avaliacaoFinalizada({ ...antiga, finalized: false }), false);
+    assert.equal(avaliacaoFinalizada({ finalized: false, scoresJson: { __nivel_avaliacao_812: 0 } }), true);
+    assert.equal(avaliacaoFinalizada({ finalized: true, scoresJson: {} }), true);
+});
+
+test('avaliação finalizada com a rubrica antiga continua na aba de avaliações', () => {
+    const nodes = renderClassificacoes({
+        viewerEmail: 'avaliadora@exemplo.invalid',
+        proposals: [proposal],
+        scoresCache: {
+            'proposal-42': [{
+                evaluatorEmail: 'outro@exemplo.invalid',
+                inscriptionId: 'proposal-42',
+                finalized: true,
+                scoresJson: {
+                    __nivel_avaliacao: 2,
+                    __nivel_avaliacao_812: 1,
+                    __nivel_avaliacao_813: 2,
+                    __nivel_avaliacao_814: 2,
+                    __nivel_avaliacao_815: 2,
+                    __nivel_avaliacao_818: 1
+                }
+            }]
+        }
+    });
+
+    assert.equal(nodes.classificacaoTabCount.textContent, '1');
+    assert.match(nodes.classificacaoRows.innerHTML, /Proposta de teste/);
+});
+
+test('avaliação finalizada de inscrição arquivada aparece na aba mesmo sendo de outro avaliador', () => {
+    const nodes = renderClassificacoes({
+        viewerEmail: 'avaliadora@exemplo.invalid',
+        proposals: [proposal],
+        scoresCache: {},
+        myAssessmentsCache: [],
+        allFinalizedAssessmentsCache: [{
+            evaluatorEmail: 'outro@exemplo.invalid',
+            inscriptionId: 'arquivada-99',
+            finalized: true,
+            scoresJson: { points: 5 },
+            inscriptionSnapshot: { evento: 'Proposta arquivada', nome: 'Grupo arquivado' }
+        }]
+    });
+
+    assert.equal(nodes.classificacaoTabCount.textContent, '1');
+    assert.match(nodes.classificacaoRows.innerHTML, /Proposta arquivada/);
+});

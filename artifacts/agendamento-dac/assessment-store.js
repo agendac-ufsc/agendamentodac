@@ -213,7 +213,62 @@ function createAssessmentStore(redis) {
         return records.filter(Boolean);
     }
 
-    return { getByInscription, getByEvaluator, save, deleteByInscription };
+    async function getAllFinalized() {
+        // Lista global de avaliações finalizadas, de todos os avaliadores. Usada
+        // pela aba Avaliações para incluir também as de inscrições arquivadas:
+        // arquivar só tira a inscrição da lista ativa, a avaliação continua
+        // valendo e entra no relatório final. Registros legados (avaliacoes_*)
+        // que já migraram para o formato v1 são devolvidos uma só vez.
+        const byKey = new Map();
+        const addRecord = (record, { preferExisting = false } = {}) => {
+            const inscriptionId = String(record?.inscriptionId || '').trim();
+            const email = normalizeEvaluatorEmail(record?.evaluatorEmail);
+            if (!inscriptionId || !email || record?.finalized !== true) return;
+            const key = `${inscriptionId}::${email}`;
+            if (preferExisting && byKey.has(key)) return;
+            byKey.set(key, { ...record, inscriptionId, evaluatorEmail: email });
+        };
+
+        let cursor = '0';
+        do {
+            const [nextCursor, keys] = await redis.scan(cursor, {
+                match: `${ASSESSMENT_RECORD_PREFIX}*`,
+                count: MIGRATION_BATCH_SIZE
+            });
+            cursor = String(nextCursor);
+            const batchKeys = Array.isArray(keys) ? keys : [];
+            if (batchKeys.length) {
+                const values = await redis.mget(...batchKeys);
+                values.forEach(value => addRecord(parseStoredValue(value)));
+            }
+        } while (cursor !== '0');
+
+        let legacyCursor = '0';
+        do {
+            const [nextCursor, keys] = await redis.scan(legacyCursor, {
+                match: `${LEGACY_ASSESSMENT_PREFIX}*`,
+                count: MIGRATION_BATCH_SIZE
+            });
+            legacyCursor = String(nextCursor);
+            const batchKeys = Array.isArray(keys) ? keys : [];
+            if (batchKeys.length) {
+                const values = await redis.mget(...batchKeys);
+                values.forEach((value, index) => {
+                    const records = parseStoredValue(values[index]);
+                    if (!Array.isArray(records)) return;
+                    const inscriptionId = String(batchKeys[index] || '').slice(LEGACY_ASSESSMENT_PREFIX.length);
+                    records.forEach(record => addRecord(
+                        { ...record, inscriptionId: String(record?.inscriptionId || inscriptionId) },
+                        { preferExisting: true }
+                    ));
+                });
+            }
+        } while (legacyCursor !== '0');
+
+        return [...byKey.values()];
+    }
+
+    return { getByInscription, getByEvaluator, save, deleteByInscription, getAllFinalized };
 }
 
 module.exports = { createAssessmentStore };
