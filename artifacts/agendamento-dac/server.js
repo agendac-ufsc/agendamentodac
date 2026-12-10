@@ -32,6 +32,7 @@ const {
     authenticateEvaluatorSession,
     canDeleteInscricoes,
     createEvaluatorSession,
+    isReadOnlyEvaluator,
     normalizeEvaluatorEmail,
     revokeEvaluatorSession
 } = require('./evaluator-auth');
@@ -63,7 +64,9 @@ const { generateActivityReportPdf } = require('./activity-report-pdf');
 const {
     normalizeEvaluationMode,
     normalizeManualEvaluationCount,
-    resolveRequiredEvaluationCount
+    resolveRequiredEvaluationCount,
+    contarAvaliadoresComDireitoAVoto,
+    obterAvaliacoesContadas
 } = require('./evaluation-threshold');
 const {
     MINIMUM_REST_INTERVAL_MINUTES,
@@ -675,7 +678,9 @@ async function obterNumeroAvaliadoresCadastrados() {
     if (!redis) return null;
     try {
         const avaliadores = parseRedisValue(await redis.get('avaliadores'));
-        return Array.isArray(avaliadores) ? avaliadores.length : 0;
+        // Somente leitura não conta: o modo automático exige uma avaliação de
+        // cada avaliador com direito a voto.
+        return contarAvaliadoresComDireitoAVoto(avaliadores);
     } catch (error) {
         console.warn('[Avaliações] Não foi possível contar os avaliadores cadastrados:', error.message);
         return null;
@@ -6087,7 +6092,8 @@ app.post('/api/auth/viewer', async (req, res) => {
                 success: true,
                 email: av.email,
                 nome: av.nome || av.email,
-                podeExcluirInscricoes: canDeleteInscricoes(av)
+                podeExcluirInscricoes: canDeleteInscricoes(av),
+                somenteLeitura: isReadOnlyEvaluator(av)
             });
         } else {
             res.status(403).json({ success: false, message: 'Senha incorreta.' });
@@ -6112,7 +6118,8 @@ app.get('/api/auth/viewer/session', async (req, res) => {
             success: true,
             email: evaluator.email,
             nome: evaluator.nome || evaluator.email,
-            podeExcluirInscricoes: canDeleteInscricoes(evaluator)
+            podeExcluirInscricoes: canDeleteInscricoes(evaluator),
+            somenteLeitura: isReadOnlyEvaluator(evaluator)
         });
     } catch (error) {
         console.error('❌ Erro ao validar sessão do avaliador:', error.message);
@@ -6139,11 +6146,12 @@ app.get('/api/evaluators', async (req, res) => {
     try {
         const raw = redis ? await redis.get('avaliadores') : null;
         const lista = parseRedisValue(raw) || [];
-        res.json(lista.map(({ id, email, nome, podeExcluirInscricoes }) => ({
+        res.json(lista.map(({ id, email, nome, podeExcluirInscricoes, somenteLeitura }) => ({
             id,
             email,
             nome,
-            podeExcluirInscricoes: podeExcluirInscricoes === true
+            podeExcluirInscricoes: podeExcluirInscricoes === true,
+            somenteLeitura: somenteLeitura === true
         })));
     } catch (e) {
         res.status(500).json({ error: 'Erro ao buscar avaliadores.' });
@@ -6216,8 +6224,10 @@ app.patch('/api/evaluators', async (req, res) => {
         return res.status(403).json({ success: false, error: 'Senha administrativa incorreta.' });
     }
     if (!id) return res.status(400).json({ success: false, error: 'Identificador do avaliador obrigatório.' });
-    if (typeof req.body?.podeExcluirInscricoes !== 'boolean') {
-        return res.status(400).json({ success: false, error: 'Informe se o avaliador pode excluir inscrições.' });
+    const alterarExclusao = typeof req.body?.podeExcluirInscricoes === 'boolean';
+    const alterarLeitura = typeof req.body?.somenteLeitura === 'boolean';
+    if (!alterarExclusao && !alterarLeitura) {
+        return res.status(400).json({ success: false, error: 'Informe a permissão a alterar.' });
     }
     if (!redis) return res.status(503).json({ success: false, error: 'Armazenamento de avaliadores indisponível.' });
 
@@ -6228,14 +6238,13 @@ app.patch('/api/evaluators', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Avaliador não encontrado.' });
         }
 
-        const avaliadorAtualizado = {
-            ...lista[indice],
-            podeExcluirInscricoes: req.body.podeExcluirInscricoes
-        };
+        const avaliadorAtualizado = { ...lista[indice] };
+        if (alterarExclusao) avaliadorAtualizado.podeExcluirInscricoes = req.body.podeExcluirInscricoes;
+        if (alterarLeitura) avaliadorAtualizado.somenteLeitura = req.body.somenteLeitura;
         lista[indice] = avaliadorAtualizado;
         await redis.set('avaliadores', lista);
         console.info(
-            `[Avaliações] Permissão de exclusão ${avaliadorAtualizado.podeExcluirInscricoes ? 'ativada' : 'revogada'} para ${avaliadorAtualizado.email}.`
+            `[Avaliações] Permissões atualizadas para ${avaliadorAtualizado.email} (excluir inscrições: ${avaliadorAtualizado.podeExcluirInscricoes === true}; somente leitura: ${avaliadorAtualizado.somenteLeitura === true}).`
         );
         res.json({
             success: true,
@@ -6243,7 +6252,8 @@ app.patch('/api/evaluators', async (req, res) => {
                 id: avaliadorAtualizado.id,
                 email: avaliadorAtualizado.email,
                 nome: avaliadorAtualizado.nome,
-                podeExcluirInscricoes: avaliadorAtualizado.podeExcluirInscricoes
+                podeExcluirInscricoes: avaliadorAtualizado.podeExcluirInscricoes,
+                somenteLeitura: avaliadorAtualizado.somenteLeitura === true
             }
         });
     } catch (error) {
@@ -6800,14 +6810,34 @@ app.post('/api/save-assessment', async (req, res) => {
     if (!redis) return res.status(503).json({ error: 'Armazenamento de avaliações indisponível.' });
     try {
         const avaliacoes = await assessmentStore.getByInscription(inscriptionId);
-        const desclassificacaoExistente = encontrarDesclassificacaoProposta(avaliacoes);
         const emailNormalizado = String(evaluatorEmail).trim().toLowerCase();
+        // Somente leitura não registra avaliações — nem rascunho, nem final.
+        const avaliadoresRaw = redis ? await redis.get('avaliadores') : null;
+        const avaliadores = parseRedisValue(avaliadoresRaw) || [];
+        const avaliadorAtual = avaliadores.find(
+            avaliador => String(avaliador?.email || '').trim().toLowerCase() === emailNormalizado
+        );
+        if (isReadOnlyEvaluator(avaliadorAtual)) {
+            return res.status(403).json({ error: 'Este avaliador está marcado como somente leitura e não pode registrar avaliações.' });
+        }
+        // Só as N primeiras finalizadas contam: a reprovação de uma avaliação
+        // extra não bloqueia as demais avaliações.
+        const cfgRaw = redis ? await redis.get('agendamentos_config') : null;
+        const cfg = parseRedisValue(cfgRaw) || {};
+        const necessarias = resolveRequiredEvaluationCount({
+            mode: cfg.avaliacoesNecessariasModo,
+            manualCount: cfg.avaliacoesNecessarias,
+            evaluatorCount: redis ? contarAvaliadoresComDireitoAVoto(avaliadores) : null
+        });
+        const desclassificacaoExistente = encontrarDesclassificacaoProposta(
+            obterAvaliacoesContadas(avaliacoes, necessarias)
+        );
         const idx = avaliacoes.findIndex(a => String(a.evaluatorEmail || '').trim().toLowerCase() === emailNormalizado);
         const scoresAnteriores = idx >= 0 && avaliacoes[idx].scoresJson && typeof avaliacoes[idx].scoresJson === 'object'
             ? avaliacoes[idx].scoresJson
             : {};
         const podeCorrigirReprovacao = podeCorrigirDesclassificacao(
-            avaliacoes,
+            obterAvaliacoesContadas(avaliacoes, necessarias),
             emailNormalizado,
             scoresJson,
             finalize
@@ -6889,7 +6919,9 @@ app.post('/api/save-assessment', async (req, res) => {
         const savedEntry = savedAssessments.find(
             av => String(av.evaluatorEmail || '').trim().toLowerCase() === emailNormalizado
         );
-        const desclassificacaoDaProposta = encontrarDesclassificacaoProposta(savedAssessments);
+        const desclassificacaoDaProposta = encontrarDesclassificacaoProposta(
+            obterAvaliacoesContadas(savedAssessments, necessarias)
+        );
         const scoresConfirmed = savedEntry && Object.entries(scoresAtualizados).every(
             ([criterion, score]) => savedEntry.scoresJson?.[criterion] === score
         );
@@ -6922,7 +6954,18 @@ app.post('/api/save-assessment-classification', async (req, res) => {
     if (!redis) return res.status(503).json({ error: 'Armazenamento de avaliações indisponível.' });
     try {
         const avaliacoes = await assessmentStore.getByInscription(inscriptionId);
-        const desclassificacao = encontrarDesclassificacaoProposta(avaliacoes);
+        const avaliadoresRaw = redis ? await redis.get('avaliadores') : null;
+        const avaliadores = parseRedisValue(avaliadoresRaw) || [];
+        const cfgRaw = redis ? await redis.get('agendamentos_config') : null;
+        const cfg = parseRedisValue(cfgRaw) || {};
+        const necessarias = resolveRequiredEvaluationCount({
+            mode: cfg.avaliacoesNecessariasModo,
+            manualCount: cfg.avaliacoesNecessarias,
+            evaluatorCount: redis ? contarAvaliadoresComDireitoAVoto(avaliadores) : null
+        });
+        const desclassificacao = encontrarDesclassificacaoProposta(
+            obterAvaliacoesContadas(avaliacoes, necessarias)
+        );
         if (desclassificacao) {
             return res.status(409).json({
                 error: `A inscrição foi reprovada automaticamente pelo item ${desclassificacao.item}.`,
@@ -6970,7 +7013,7 @@ app.get('/api/admin/relatorio-avaliacoes', async (req, res) => {
             mode: cfg.avaliacoesNecessariasModo,
             manualCount: cfg.avaliacoesNecessarias,
             evaluatorCount: redis
-                ? (Array.isArray(avaliadoresCadastrados) ? avaliadoresCadastrados.length : 0)
+                ? contarAvaliadoresComDireitoAVoto(avaliadoresCadastrados)
                 : null
         });
         const rubricaNiveis = ehRubricaDeNiveis(criterios);
@@ -6989,7 +7032,8 @@ app.get('/api/admin/relatorio-avaliacoes', async (req, res) => {
             const avaliacoesSalvas = assessmentStore
                 ? await assessmentStore.getByInscription(id)
                 : [];
-            const avaliacoes = avaliacoesSalvas.filter(av => av?.finalized === true);
+            // Só as N primeiras finalizadas contam para a média e o status.
+            const avaliacoes = obterAvaliacoesContadas(avaliacoesSalvas, necessarias);
 
             const detalhesPorCriterio = {};
             criteriosRelatorio.forEach(c => {

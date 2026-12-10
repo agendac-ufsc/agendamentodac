@@ -489,14 +489,14 @@
             </div>
             <label class="form-label" for="cfgAvaliacoesNecessariasModo" style="font-size:13px;color:#444;font-weight:600">Como definir as avaliações necessárias</label>
             <select id="cfgAvaliacoesNecessariasModo" class="form-input" style="max-width:520px" onchange="atualizarRegraAvaliacoes()">
-                <option value="automatico">Automático — uma avaliação de cada avaliador cadastrado</option>
+                <option value="automatico">Automático — uma avaliação de cada avaliador cadastrado (exceto os marcados como somente leitura)</option>
                 <option value="manual">Manual — definir um número fixo</option>
             </select>
             <div id="cfgAvaliacoesNecessariasManualWrap" style="margin-top:12px">
                 <label class="form-label" for="cfgAvaliacoesNecessarias" style="font-size:12px;color:#555;font-weight:600">Número fixo no modo manual</label>
                 <input type="number" id="cfgAvaliacoesNecessarias" class="form-input" min="1" max="20" value="3" style="max-width:140px">
             </div>
-            <p id="cfgAvaliacoesNecessariasDescricao" style="font-size:12px;color:#666;margin-top:8px">No modo automático, o mínimo acompanha a quantidade de avaliadores cadastrados.</p>
+            <p id="cfgAvaliacoesNecessariasDescricao" style="font-size:12px;color:#666;margin-top:8px">No modo automático, o mínimo acompanha a quantidade de avaliadores cadastrados com direito a voto (os marcados como somente leitura não contam). Só as avaliações finalizadas até esse número entram na média e na desclassificação.</p>
             <button class="btn-top btn-purple" style="margin-top:14px;background:#2563eb;border-color:#2563eb" onclick="saveAvaliacoesNecessarias()"><i class="fas fa-save"></i> Salvar Regra de Avaliação</button>
         </div>
     </div>
@@ -3828,7 +3828,8 @@ async function loadAvaliadores() {
         const r = await fetch('/api/evaluators');
         avaliadores = await r.json();
         if (avaliacoesNecessariasModo === 'automatico' && Array.isArray(avaliadores)) {
-            avaliacoesNecessariasEfetivas = Math.max(1, avaliadores.length);
+            // Somente leitura não conta para o mínimo automático.
+            avaliacoesNecessariasEfetivas = Math.max(1, avaliadores.filter(a => a.somenteLeitura !== true).length);
             atualizarRegraAvaliacoes();
         }
         renderAvaliadores();
@@ -3842,6 +3843,16 @@ function renderAvaliadores() {
         <div class="av-list-item">
             <div><div class="av-email">${escapeHtml(a.email || '')}</div><div class="av-nome">${escapeHtml(a.nome || '—')}</div></div>
             <div class="av-list-actions">
+                <label class="av-permission-control" title="Acompanha o painel, mas não registra avaliações e não conta no modo automático">
+                    <span>Somente leitura</span>
+                    <span class="av-permission-switch">
+                        <input type="checkbox" class="av-readonly-toggle"
+                            data-evaluator-id="${escapeHtml(a.id || '')}"
+                            aria-label="Marcar ${escapeHtml(a.nome || a.email || 'este avaliador')} como somente leitura"
+                            ${a.somenteLeitura === true ? 'checked' : ''}>
+                        <span class="av-permission-slider" aria-hidden="true"></span>
+                    </span>
+                </label>
                 <label class="av-permission-control" title="Permite excluir inscrições no painel de avaliações">
                     <span>Pode excluir inscrições</span>
                     <span class="av-permission-switch">
@@ -3860,6 +3871,9 @@ function renderAvaliadores() {
         </div>`).join('');
     el.querySelectorAll('.av-delete-permission-toggle').forEach(toggle => {
         toggle.addEventListener('change', () => atualizarPermissaoExclusaoAvaliador(toggle));
+    });
+    el.querySelectorAll('.av-readonly-toggle').forEach(toggle => {
+        toggle.addEventListener('change', () => atualizarSomenteLeituraAvaliador(toggle));
     });
     el.querySelectorAll('.av-remove-evaluator').forEach(button => {
         button.addEventListener('click', () => removeAvaliador(button.dataset.evaluatorId, button));
@@ -3933,6 +3947,61 @@ async function atualizarPermissaoExclusaoAvaliador(toggle) {
         await loadAvaliadores();
     } catch (error) {
         toggle.checked = !podeExcluirInscricoes;
+        await showConfirmDialog(error.message || 'Não foi possível atualizar a permissão.', {
+            title: 'Permissão não alterada',
+            confirmLabel: 'OK',
+            hideCancel: true,
+            danger: true
+        });
+        toggle.disabled = false;
+    }
+}
+
+async function atualizarSomenteLeituraAvaliador(toggle) {
+    const id = toggle?.dataset?.evaluatorId || '';
+    const somenteLeitura = Boolean(toggle?.checked);
+    const avaliador = avaliadores.find(item => String(item.id) === id);
+    if (!id || !avaliador) {
+        if (toggle) toggle.checked = !somenteLeitura;
+        return;
+    }
+
+    toggle.disabled = true;
+    const confirmacao = await showConfirmDialog(
+        somenteLeitura
+            ? `${avaliador.nome || avaliador.email} continuará vendo o painel do avaliador, mas não poderá registrar avaliações e não contará no modo automático.`
+            : `${avaliador.nome || avaliador.email} voltará a poder registrar avaliações e contará no modo automático.`,
+        {
+            requirePassword: true,
+            danger: false,
+            title: somenteLeitura ? 'Marcar como somente leitura' : 'Remover somente leitura',
+            confirmLabel: somenteLeitura ? 'Marcar' : 'Remover'
+        }
+    );
+    if (!confirmacao || !confirmacao.confirmed) {
+        toggle.checked = !somenteLeitura;
+        toggle.disabled = false;
+        return;
+    }
+
+    try {
+        const response = await fetch('/api/evaluators', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id,
+                podeExcluirInscricoes: avaliador.podeExcluirInscricoes === true,
+                somenteLeitura,
+password: <redacted>
+            })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.success) {
+            throw new Error(data.error || 'Não foi possível atualizar a permissão.');
+        }
+        await loadAvaliadores();
+    } catch (error) {
+        toggle.checked = !somenteLeitura;
         await showConfirmDialog(error.message || 'Não foi possível atualizar a permissão.', {
             title: 'Permissão não alterada',
             confirmLabel: 'OK',

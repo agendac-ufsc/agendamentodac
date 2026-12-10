@@ -82,6 +82,13 @@ function canDeleteInscricoes(evaluator) {
     return evaluator?.podeExcluirInscricoes === true;
 }
 
+// Somente leitura: acompanha o painel, mas não registra avaliações e não
+// conta no modo automático. Não interfere nas permissões de administração
+// (excluir inscrições, gerenciar critérios), que são outra chave.
+function isReadOnlyEvaluator(evaluator) {
+    return evaluator?.somenteLeitura === true;
+}
+
 module.exports = {
     EVALUATOR_SESSION_TTL_SECONDS,
     authenticateEvaluatorSession,
@@ -89,6 +96,7 @@ module.exports = {
     createEvaluatorSession,
     getEvaluatorSession,
     getEvaluatorSessionEmail,
+    isReadOnlyEvaluator,
     normalizeEvaluatorEmail,
     revokeEvaluatorSession
 };

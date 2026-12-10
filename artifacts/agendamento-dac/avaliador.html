@@ -166,6 +166,7 @@
         .drawer-save-progress{font-size:13px;color:#64748b;font-weight:600}
         .drawer-save-complete .btn-save-modal{min-width:190px;padding:12px 22px}
         .btn-save-modal:disabled{opacity:.48;cursor:not-allowed;filter:grayscale(.2)}
+        .drawer-readonly-notice{background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.5;margin-bottom:12px}
         .ranking-summary{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 14px}
         .ranking-summary h2{font-size:17px;color:#1e3a8a;margin:0 0 4px}
         .ranking-summary p{font-size:12px;color:#64748b}
@@ -523,6 +524,7 @@ let inscricoesSelecionadasAvaliador = new Set();
 let inscricoesCanceladasAvaliador = new Set();
 let cancelamentoAvaliadorEmAndamento = false;
 let viewerCanDeleteInscricoes = false;
+let viewerSomenteLeitura = false;
 const RUBRICA_NIVEL_ID = '__nivel_avaliacao';
 const RUBRICA_NIVEL_ID_812 = '__nivel_avaliacao_812';
 const RUBRICA_NIVEL_ID_813 = '__nivel_avaliacao_813';
@@ -722,6 +724,7 @@ setTimeout(() => clearInterval(limparLoginIntervalo), 5000);
             viewerEmail = data.email;
             viewerNome = data.nome || data.email;
             viewerCanDeleteInscricoes = data.podeExcluirInscricoes === true;
+            viewerSomenteLeitura = data.somenteLeitura === true;
             localStorage.setItem('dac_viewer_email', data.email);
             localStorage.setItem('dac_viewer_nome', viewerNome);
             localStorage.setItem('dac_ts', Date.now());
@@ -753,6 +756,7 @@ async function doLogin() {
             viewerEmail = d.email;
             viewerNome = d.nome || d.email;
             viewerCanDeleteInscricoes = d.podeExcluirInscricoes === true;
+            viewerSomenteLeitura = d.somenteLeitura === true;
             localStorage.setItem('dac_role', 'viewer');
             localStorage.setItem('dac_viewer_email', d.email);
             localStorage.setItem('dac_viewer_nome', viewerNome);
@@ -796,7 +800,7 @@ async function loadConfig() {
         const quantidade = avaliacoesNecessarias;
         const regra = c.avaliacoesNecessariasModo === 'manual'
             ? `${quantidade} ${quantidade === 1 ? 'avaliação finalizada' : 'avaliações finalizadas'}`
-            : `${quantidade} ${quantidade === 1 ? 'avaliação finalizada' : 'avaliações finalizadas'} (uma por avaliador cadastrado)`;
+            : `${quantidade} ${quantidade === 1 ? 'avaliação finalizada' : 'avaliações finalizadas'} (uma por avaliador habilitado a avaliar)`;
         document.getElementById('infoBannerText').textContent =
             `Cada inscrição precisa de ${regra} para ser considerada concluída.`;
     } catch (e) {}
@@ -991,11 +995,26 @@ function obterTotalNecessarioAvaliacoes() {
 // item eliminatório. Antes a lista usava só a avaliação do próprio avaliador
 // (myAvFinalizada), então uma inscrição avaliada por outra pessoa continuava
 // com o botão azul "Avaliar" e o selo "Pendente" para quem não tinha avaliado.
+// Só as N primeiras avaliações finalizadas contam para o resultado — pela
+// data de finalização. As demais ficam registradas e visíveis, mas não entram
+// na média, na conclusão nem na desclassificação.
+function obterAvaliacoesContadas(registros) {
+    const total = obterTotalNecessarioAvaliacoes();
+    const finalizadas = (Array.isArray(registros) ? registros : [])
+        .filter(avaliacao => avaliacaoFinalizada(avaliacao));
+    const ordenadas = [...finalizadas].sort((a, b) => {
+        const ta = Date.parse(a.finalizedAt || a.updatedAt || '') || 0;
+        const tb = Date.parse(b.finalizedAt || b.updatedAt || '') || 0;
+        return ta - tb;
+    });
+    return ordenadas.slice(0, total);
+}
+
 function obterConclusaoInscricao(item) {
     const id = obterIdInscricaoAvaliador(item);
     const avaliacoes = Array.isArray(scoresCache[id]) ? scoresCache[id] : [];
-    const finalizadas = avaliacoes.filter(avaliacao => avaliacaoFinalizada(avaliacao));
-    const desclassificacao = obterDesclassificacaoProposta(avaliacoes);
+    const finalizadas = obterAvaliacoesContadas(avaliacoes);
+    const desclassificacao = obterDesclassificacaoProposta(finalizadas);
     const atualizada = finalizadas.reduce((max, avaliacao) => Math.max(
         max,
         Date.parse(avaliacao.finalizedAt || avaliacao.updatedAt || '') || 0
@@ -1033,7 +1052,7 @@ function estaCorrigindoDesclassificacao() {
         avaliacao => String(avaliacao?.evaluatorEmail || '').trim().toLowerCase() === viewerEmail.toLowerCase()
     );
     return Boolean(
-        obterDesclassificacaoProposta(avaliacoes)
+        obterDesclassificacaoProposta(obterAvaliacoesContadas(avaliacoes))
         && obterCriterioEliminatorioReprovado(avaliacaoPropria?.scoresJson)
     );
 }
@@ -1445,8 +1464,8 @@ function obterClassificacoesAvaliadas() {
     }
 
     const avaliadas = [...avaliacoesPorInscricao.entries()].flatMap(([id, registros]) => {
-        const desclassificacao = obterDesclassificacaoProposta(registros);
-        const avaliacoesFinalizadas = registros.filter(avaliacaoFinalizada);
+        const avaliacoesFinalizadas = obterAvaliacoesContadas(registros);
+        const desclassificacao = obterDesclassificacaoProposta(avaliacoesFinalizadas);
         if (!avaliacoesFinalizadas.length) return [];
         const itemAtual = propostasPorId.get(id);
         const snapshot = avaliacoesFinalizadas.find(avaliacao =>
@@ -1645,11 +1664,32 @@ function obterVotacaoPorAvaliador() {
         if (Number.isFinite(nb)) return 1;
         return String(a.p.evento || '').localeCompare(String(b.p.evento || ''));
     };
+    // Quais avaliações contam: as N primeiras finalizadas de cada inscrição.
+    // A avaliação extra fica visível, mas marcada como não contada.
+    const registrosPorInscricao = new Map();
+    porAvaliador.forEach(lista => {
+        lista.forEach(({ id, avaliacao }) => {
+            const registros = registrosPorInscricao.get(id) || [];
+            registros.push(avaliacao);
+            registrosPorInscricao.set(id, registros);
+        });
+    });
+    const emailsContadosPorInscricao = new Map();
+    registrosPorInscricao.forEach((registros, id) => {
+        emailsContadosPorInscricao.set(
+            id,
+            new Set(obterAvaliacoesContadas(registros)
+                .map(a => String(a?.evaluatorEmail || '').trim().toLowerCase()))
+        );
+    });
     return [...porAvaliador.entries()]
         .map(([email, avaliacoes]) => ({
             email,
             nome: obterNomeAvaliador(email),
-            avaliacoes: [...avaliacoes].sort(ordenacaoNumero)
+            avaliacoes: [...avaliacoes].sort(ordenacaoNumero).map(entrada => ({
+                ...entrada,
+                contou: Boolean(emailsContadosPorInscricao.get(entrada.id)?.has(email))
+            }))
         }))
         .sort((a, b) => {
             const viewer = String(viewerEmail || '').trim().toLowerCase();
@@ -1689,13 +1729,14 @@ function renderVotacaoTab() {
         return `<button type="button" class="panel-tab${isAtivo ? ' active' : ''}" role="tab" aria-selected="${isAtivo}" onclick="alternarAbaVotacao('${escapeAttr(a.email)}')">${escapeHtml(a.nome)} <span class="panel-tab-count">${a.avaliacoes.length}</span></button>`;
     }).join('');
     head.innerHTML = `<tr><th>Número da Proposta</th><th>Nome da Proposta</th>${chaves.map(chave => `<th class="votacao-th-criterio">${escapeHtml(obterTituloCriterio(chave) || chave)}</th>`).join('')}<th class="proposal-score">Pontuação total</th></tr>`;
-    tbody.innerHTML = ativo.avaliacoes.map(({ id, p, numero, avaliacao }) => {
+    tbody.innerHTML = ativo.avaliacoes.map(({ id, p, numero, avaliacao, contou }) => {
         const scores = avaliacao?.scoresJson || {};
         const finalizada = avaliacaoFinalizada(avaliacao);
-        const reprovacao = obterCriterioEliminatorioReprovado(scores);
+        const reprovacao = contou ? obterCriterioEliminatorioReprovado(scores) : null;
         const total = calcularPontuacaoObtida(scores);
         const tags = [
             finalizada ? '' : '<span class="av-status">em andamento</span>',
+            finalizada && !contou ? '<span class="av-status">extra · não contou</span>' : '',
             reprovacao ? `<span class="av-status rejected"><i class="fas fa-ban"></i> Reprovada · item ${escapeHtml(reprovacao.item)}</span>` : ''
         ].filter(Boolean).join(' ');
         const celulas = chaves.map(chave => {
@@ -2436,7 +2477,7 @@ function renderDrawerContent(item, existingScores = {}) {
     const indiceItem = allUnificados.indexOf(item);
     const scoresEmEdicao = currentAvaliacaoIndex === indiceItem ? currentAvaliacaoScores : existingScores;
     const avaliacoesInscricao = Array.isArray(scoresCache[id]) ? scoresCache[id] : [];
-    const desclassificacaoSalva = obterDesclassificacaoProposta(avaliacoesInscricao);
+    const desclassificacaoSalva = obterDesclassificacaoProposta(obterAvaliacoesContadas(avaliacoesInscricao));
     const desclassificacaoAtual = obterCriterioEliminatorioReprovado(scoresEmEdicao);
     const desclassificacao = desclassificacaoSalva || desclassificacaoAtual;
     const itensCorrigiveisReprovacao = desclassificacaoSalva
@@ -2454,7 +2495,7 @@ function renderDrawerContent(item, existingScores = {}) {
         && desclassificacaoAutomaticaEmAndamento === chaveDesclassificacao;
     const mostrarRubricas = podeContinuarAvaliacao(
         resultadoItem817,
-        avaliacoesInscricao,
+        obterAvaliacoesContadas(avaliacoesInscricao),
         scoresEmEdicao,
         existingScores
     );
@@ -2493,6 +2534,7 @@ function renderDrawerContent(item, existingScores = {}) {
     });
 
     let html = `
+        ${viewerSomenteLeitura ? '<div class="drawer-readonly-notice"><i class="fas fa-eye"></i> Você está como somente leitura: pode acompanhar as avaliações, mas não pode registrar notas.</div>' : ''}
         <div class="drawer-section">
             <h4><i class="fas fa-clipboard-check"></i> Dados da inscrição</h4>
             <div class="drawer-grid">
@@ -2518,7 +2560,7 @@ function renderDrawerContent(item, existingScores = {}) {
             <strong>Item ${escapeHtml(desclassificacao.item)} — Reprovada</strong>
             <span>A inscrição foi desclassificada. Os demais critérios não serão avaliados.</span>
             ${correcaoReprovacao ? `<span>Você pode revisar o(s) item(ns) ${itensCorrigiveisReprovacao.join(' e ')} que marcou como não atendido. Salve a correção para recalcular a situação da inscrição.</span>` : ''}
-            ${desclassificacaoLocalPendente ? (salvandoDesclassificacao
+            ${desclassificacaoLocalPendente && !viewerSomenteLeitura ? (salvandoDesclassificacao
                 ? '<span aria-live="polite">Salvando a reprovação...</span>'
                 : `<button type="button" class="btn-rubric-save" onclick="tentarSalvarDesclassificacao('${escapeAttr(desclassificacaoAtual.scoreKey)}')">Tentar salvar reprovação</button>`) : ''}
         </div>` : ''}
@@ -2537,9 +2579,11 @@ function renderDrawerContent(item, existingScores = {}) {
             ? '<div class="drawer-save-progress" role="status">Edite e salve somente os itens eliminatórios que você marcou como não atendidos. Os demais itens serão liberados se a reprovação deixar de existir.</div>'
             : `<div class="drawer-save drawer-save-complete">
             <span class="drawer-save-progress">${escapeHtml(progressoSalvamento)}</span>
-            <button type="button" class="btn-save-modal" onclick="salvarAvaliacao()" ${todosItensSalvos ? '' : 'disabled'}>
+            ${viewerSomenteLeitura
+                ? '<span class="drawer-save-progress">Somente leitura — a avaliação não pode ser registrada por você.</span>'
+                : `<button type="button" class="btn-save-modal" onclick="salvarAvaliacao()" ${todosItensSalvos ? '' : 'disabled'}>
                 <i class="fas fa-save"></i> Salvar avaliação
-            </button>
+            </button>`}
         </div>`}
         ` : ''}
         </div>`;
@@ -2575,11 +2619,11 @@ function renderCriteriaRows(existingScores = {}, criterionKey = RUBRICA_NIVEL_ID
         const dica = selecionada
             ? (temAlteracao ? 'Alteração pendente — clique em Salvar neste critério' : (temValorSalvo ? 'Avaliação salva — altere se necessário' : 'Escolha um nível e salve este critério'))
             : 'Clique para abrir as três opções';
-        const acao = temAlteracao
+        const acao = viewerSomenteLeitura ? '' : (temAlteracao
             ? `<button type="button" class="btn-rubric-save" onclick="salvarAvaliacao('${escapeAttr(criterionKey)}')"><i class="fas fa-save"></i> Salvar</button>`
             : (temValorSalvo && !estado.editando
                 ? `<button type="button" class="btn-rubric-edit" onclick="iniciarEdicaoRubrica('${escapeAttr(criterionKey)}')"><i class="fas fa-pen"></i> Editar</button>`
-                : '');
+                : ''));
         return `<div class="criteria-row" style="display:block">
             <div class="criteria-label" style="margin-bottom:10px">Avaliação do critério</div>
             <div class="rubric-picker">
@@ -3400,6 +3444,14 @@ function setStar(criterioId, valor) {
 }
 
 async function salvarAvaliacao(criterionKey = null) {
+    if (viewerSomenteLeitura === true) {
+        await showAvaliadorDialog('Você está marcado como somente leitura: acompanha as avaliações, mas não pode registrar notas.', {
+            title: 'Somente leitura',
+            confirmLabel: 'OK',
+            hideCancel: true
+        });
+        return;
+    }
     if (currentAvaliacaoIndex === null) return;
     const p = allUnificados[currentAvaliacaoIndex].primeiraEtapa;
     const id = p.id || p.email;

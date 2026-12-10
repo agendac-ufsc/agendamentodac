@@ -3,7 +3,8 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { resolveRequiredEvaluationCount } = require('./evaluation-threshold');
+const { resolveRequiredEvaluationCount, contarAvaliadoresComDireitoAVoto, obterAvaliacoesContadas } = require('./evaluation-threshold');
+const { isReadOnlyEvaluator } = require('./evaluator-auth');
 
 const html = fs.readFileSync(path.join(__dirname, 'avaliador.html'), 'utf8');
 const renderFunction = html.match(/function renderClassificacaoList\(\)\s*\{[\s\S]*?\n\}/);
@@ -89,6 +90,8 @@ function renderClassificacoes({
         extractFunction('obterCriterioEliminatorioReprovado'),
         extractFunction('obterDesclassificacaoProposta'),
         extractFunction('obterClassificacoesAvaliadas'),
+        extractFunction('obterTotalNecessarioAvaliacoes'),
+        extractFunction('obterAvaliacoesContadas'),
         // Usa a implementação real: a completude é validada pelo servidor ao
         // finalizar, então um finalized=true gravado continua válido mesmo que a
         // rubrica ganhe critérios depois (um stub com `complete` esconderia o bug).
@@ -158,6 +161,186 @@ test('o mínimo automático acompanha os avaliadores cadastrados e nunca fica ab
     assert.equal(resolveRequiredEvaluationCount({ mode: 'automatico', manualCount: 3, evaluatorCount: 1 }), 1);
     assert.equal(resolveRequiredEvaluationCount({ mode: 'automatico', manualCount: 3, evaluatorCount: 4 }), 4);
     assert.equal(resolveRequiredEvaluationCount({ mode: 'automatico', manualCount: 3, evaluatorCount: 0 }), 1);
+});
+
+test('somente leitura não conta no modo automático e não pode avaliar', () => {
+    const avaliadores = [
+        { email: 'tatiana.raquel@ufsc.br' },
+        { email: 'oto.bezerra@ufsc.br' },
+        { email: 'luciano.bueno@ufsc.br' },
+        { email: 'alexandre.brandalise@ufsc.br' },
+        { email: 'cristiano.mariano@grad.ufsc.br', somenteLeitura: true }
+    ];
+    assert.equal(contarAvaliadoresComDireitoAVoto(avaliadores), 4);
+    assert.equal(contarAvaliadoresComDireitoAVoto([]), 0);
+    assert.equal(contarAvaliadoresComDireitoAVoto(null), 0);
+    assert.equal(contarAvaliadoresComDireitoAVoto([{ somenteLeitura: true }]), 0);
+    assert.equal(
+        resolveRequiredEvaluationCount({
+            mode: 'automatico',
+            manualCount: 3,
+            evaluatorCount: contarAvaliadoresComDireitoAVoto(avaliadores)
+        }),
+        4
+    );
+    assert.equal(isReadOnlyEvaluator({ somenteLeitura: true }), true);
+    assert.equal(isReadOnlyEvaluator({ email: 'tatiana.raquel@ufsc.br' }), false);
+    assert.equal(isReadOnlyEvaluator(null), false);
+});
+
+test('obterAvaliacoesContadas pega só as N primeiras finalizadas, por data de finalização', () => {
+    const avaliacoes = [
+        { evaluatorEmail: 'a@exemplo.invalid', finalized: true, finalizedAt: '2026-11-03T00:00:00.000Z' },
+        { evaluatorEmail: 'b@exemplo.invalid', finalized: true, finalizedAt: '2026-11-01T00:00:00.000Z' },
+        { evaluatorEmail: 'c@exemplo.invalid', finalized: false, finalizedAt: '2026-11-01T00:00:00.000Z' },
+        { evaluatorEmail: 'd@exemplo.invalid', finalized: true, finalizedAt: '2026-11-02T00:00:00.000Z' },
+        { evaluatorEmail: 'e@exemplo.invalid', finalized: true, finalizedAt: '2026-11-04T00:00:00.000Z' },
+        { evaluatorEmail: 'f@exemplo.invalid', finalized: true, finalizedAt: '2026-11-05T00:00:00.000Z' }
+    ];
+    const contadas = obterAvaliacoesContadas(avaliacoes, 4);
+    assert.deepEqual(contadas.map(a => a.evaluatorEmail), [
+        'b@exemplo.invalid', 'd@exemplo.invalid', 'a@exemplo.invalid', 'e@exemplo.invalid'
+    ]);
+    // Sem total válido, contam todas as finalizadas.
+    assert.equal(obterAvaliacoesContadas(avaliacoes).length, 5);
+});
+
+test('só as N primeiras finalizadas entram na média e a extra não desclassifica', () => {
+    const emails = [
+        'tatiana.raquel@ufsc.br',
+        'oto.bezerra@ufsc.br',
+        'luciano.bueno@ufsc.br',
+        'alexandre.brandalise@ufsc.br',
+        'cristiano.mariano@grad.ufsc.br'
+    ];
+    const avaliacoes = emails.map((email, indice) => ({
+        evaluatorEmail: email,
+        inscriptionId: 'proposal-42',
+        finalized: true,
+        finalizedAt: `2026-11-0${indice + 1}T10:00:00.000Z`,
+        scoresJson: indice < 4
+            ? { __nivel_avaliacao: 2, points: 10 }
+            : { __nivel_avaliacao: 0, points: 0 }
+    }));
+    const nodes = renderClassificacoes({
+        viewerEmail: 'tatiana.raquel@ufsc.br',
+        avaliacoesNecessarias: 4,
+        proposals: [proposal],
+        scoresCache: { 'proposal-42': avaliacoes },
+        myAssessmentsCache: [avaliacoes[0]]
+    });
+
+    // Média das 4 primeiras (10); a 5ª, com zero no 8.1.1, não entra na média
+    // e não desclassifica a proposta.
+    assert.match(nodes.classificacaoRows.innerHTML, /class="proposal-score">\s*10/);
+    assert.match(nodes.classificacaoRows.innerHTML, /4 avaliações finalizadas \(mínimo 4\)/);
+    assert.doesNotMatch(nodes.classificacaoRows.innerHTML, /Reprovada/);
+});
+
+test('com 5 finalizadas e mínimo 4, a lista mostra 4/4 e a extra não reprova', () => {
+    const slam = {
+        primeiraEtapa: {
+            id: '1789407362501',
+            evento: 'Competição Estadual de Poesia Falada - Slam SC',
+            nome: 'David da Silva Anjos',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const pendente = {
+        primeiraEtapa: {
+            id: 'pendente-1',
+            evento: 'Evento pendente',
+            nome: 'Grupo pendente',
+            localNome: 'Teatro Carmen Fossari'
+        }
+    };
+    const emails = [
+        'tatiana.raquel@ufsc.br',
+        'oto.bezerra@ufsc.br',
+        'luciano.bueno@ufsc.br',
+        'alexandre.brandalise@ufsc.br',
+        'cristiano.mariano@grad.ufsc.br'
+    ];
+    const notas = {
+        __nivel_avaliacao: 2,
+        __nivel_avaliacao_812: 2,
+        __nivel_avaliacao_813: 2,
+        __nivel_avaliacao_814: 2,
+        __nivel_avaliacao_815: 2,
+        __nivel_avaliacao_818: 2
+    };
+    const zeros = {
+        __nivel_avaliacao: 0,
+        __nivel_avaliacao_812: 0,
+        __nivel_avaliacao_813: 0,
+        __nivel_avaliacao_814: 0,
+        __nivel_avaliacao_815: 0,
+        __nivel_avaliacao_818: 0
+    };
+    const scoresCache = {
+        '1789407362501': emails.map((email, indice) => ({
+            evaluatorEmail: email,
+            inscriptionId: '1789407362501',
+            finalized: true,
+            finalizedAt: `2026-11-0${indice + 1}T10:00:00.000Z`,
+            scoresJson: indice < 4 ? notas : zeros
+        })),
+        'pendente-1': []
+    };
+    const comoLuciano = renderListaAvaliacao({
+        viewerEmail: 'luciano.bueno@ufsc.br',
+        proposals: [slam, pendente],
+        scoresCache,
+        avaliacoesNecessarias: 4
+    });
+    const cardSlam = cardDaLista(
+        comoLuciano.nodes.avaliacaoList.innerHTML,
+        'COMPETIÇÃO ESTADUAL DE POESIA FALADA - SLAM SC'
+    );
+    assert.match(cardSlam, /btn-avaliado/);
+    assert.match(cardSlam, /Avaliado por mim/);
+    assert.match(cardSlam, /4\/4 avaliações finalizadas/);
+    assert.doesNotMatch(cardSlam, /Reprovada/);
+});
+
+test('avaliação extra aparece marcada como não contada na Votação', () => {
+    const propostas = [
+        { primeiraEtapa: { id: '1790885881925', evento: 'Canções de Ninar Combate', numeroProposta: '29' } }
+    ];
+    const emails = [
+        'tatiana.raquel@ufsc.br',
+        'oto.bezerra@ufsc.br',
+        'luciano.bueno@ufsc.br',
+        'alexandre.brandalise@ufsc.br',
+        'cristiano.mariano@grad.ufsc.br'
+    ];
+    const scoresCache = {
+        '1790885881925': emails.map((email, indice) => ({
+            evaluatorEmail: email,
+            inscriptionId: '1790885881925',
+            finalized: true,
+            finalizedAt: `2026-11-0${indice + 1}T10:00:00.000Z`,
+            scoresJson: {
+                __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2,
+                __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 2
+            }
+        }))
+    };
+    const { nodes, context } = renderVotacao({
+        viewerEmail: 'tatiana.raquel@ufsc.br',
+        proposals: propostas,
+        scoresCache,
+        avaliacoesNecessarias: 4
+    });
+
+    // A Tatiana é a 1ª das 4 que contam: sem marcação de extra.
+    const linhaTatiana = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
+    assert.doesNotMatch(linhaTatiana, /extra · não contou/);
+
+    // O Cristiano é o 5º a finalizar: a avaliação fica visível, mas marcada.
+    context.alternarAbaVotacao('cristiano.mariano@grad.ufsc.br');
+    const linhaCristiano = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
+    assert.match(linhaCristiano, /extra · não contou/);
 });
 
 test('o modo manual mantém o número fixo e a classificação exibe média com um avaliador', () => {
@@ -1106,6 +1289,7 @@ const conclusaoFunctionNames = [
     'obterInscricoesAtivas',
     'obterMinhaAvaliacao',
     'obterTotalNecessarioAvaliacoes',
+    'obterAvaliacoesContadas',
     'obterConclusaoInscricao',
     'renderAvaliacaoList'
 ];
@@ -1196,6 +1380,7 @@ test('obterConclusaoInscricao conclui pelo número necessário, não por quem av
         extractFunction('obterDesclassificacaoProposta'),
         extractFunction('avaliacaoFinalizada'),
         extractFunction('obterTotalNecessarioAvaliacoes'),
+        extractFunction('obterAvaliacoesContadas'),
         extractFunction('obterConclusaoInscricao')
     ].join('\n');
     const { obterConclusaoInscricao } = vm.runInNewContext(
@@ -1394,6 +1579,8 @@ const votacaoFunctionNames = [
     'obterNumeroProposta',
     'obterPropostasEmOrdem',
     'obterNomeAvaliador',
+    'obterTotalNecessarioAvaliacoes',
+    'obterAvaliacoesContadas',
     'obterVotacaoPorAvaliador',
     'alternarAbaVotacao',
     'renderVotacaoTab',
@@ -1418,7 +1605,8 @@ function renderVotacao({
     proposals,
     scoresCache,
     myAssessmentsCache = [],
-    allFinalizedAssessmentsCache = []
+    allFinalizedAssessmentsCache = [],
+    avaliacoesNecessarias = 3
 }) {
     const nodes = {
         votacaoSubtabs: { innerHTML: '' },
@@ -1454,6 +1642,7 @@ function renderVotacao({
         myAssessmentsCache,
         allFinalizedAssessmentsCache,
         allUnificados: proposals,
+        avaliacoesNecessarias,
         escapeHtml: valor => String(valor ?? ''),
         escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;')
     };
