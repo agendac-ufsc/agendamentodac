@@ -3992,7 +3992,7 @@ async function atualizarSomenteLeituraAvaliador(toggle) {
                 id,
                 podeExcluirInscricoes: avaliador.podeExcluirInscricoes === true,
                 somenteLeitura,
-password: <redacted>
+                password: confirmacao.password
             })
         });
         const data = await response.json().catch(() => ({}));
