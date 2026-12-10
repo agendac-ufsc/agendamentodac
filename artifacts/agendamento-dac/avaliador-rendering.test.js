@@ -1394,7 +1394,6 @@ const votacaoFunctionNames = [
     'obterNumeroProposta',
     'obterPropostasEmOrdem',
     'obterNomeAvaliador',
-    'obterRotuloColunaCriterio',
     'obterVotacaoPorAvaliador',
     'alternarAbaVotacao',
     'renderVotacaoTab',
@@ -1516,9 +1515,11 @@ test('aba Votação mostra sub-abas por avaliador com colunas da rubrica atual',
     assert.match(nodes.votacaoSubtabs.innerHTML, /4<\/span>/);
 
     // Colunas dinâmicas: o critério novo aparece e o removido (8.1.8) some.
-    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.1/);
-    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.5/);
-    assert.match(nodes.votacaoHead.innerHTML, /Pontuação adicional/);
+    // O cabeçalho mostra o título completo do critério, como na planilha.
+    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.1 Caráter artístico-cultural/);
+    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.2 Viabilidade técnica/);
+    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.5\. Gratuidade/);
+    assert.match(nodes.votacaoHead.innerHTML, /Pontuação adicional - Acessibilidade comunicacional/);
     assert.match(nodes.votacaoHead.innerHTML, /Pontuação total/);
     assert.doesNotMatch(nodes.votacaoHead.innerHTML, /8\.1\.8/);
 

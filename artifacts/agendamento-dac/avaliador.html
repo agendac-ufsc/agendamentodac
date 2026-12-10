@@ -178,6 +178,7 @@
         .ranking-table tbody tr:nth-child(even){background:#f8fbff}
         .ranking-table tbody tr:hover{background:#eff6ff}
         .ranking-table .proposal-number,.ranking-table .proposal-score{text-align:center;font-weight:800;white-space:nowrap}
+        .votacao-th-criterio{max-width:230px;font-size:11px;line-height:1.4}
         .ranking-score-meta{display:block;margin-top:3px;color:#64748b;font-size:10px;font-weight:600;white-space:normal}
         .ranking-classification-cell{min-width:210px}
         .ranking-delete-cell{text-align:center;width:62px}
@@ -1599,15 +1600,6 @@ function obterNomeAvaliador(email) {
     return primeiro.charAt(0).toUpperCase() + primeiro.slice(1);
 }
 
-// Rótulo curto da coluna do critério: "8.1.x" para os critérios padrão e o
-// título para os personalizados. O título completo vai no tooltip do <th>.
-function obterRotuloColunaCriterio(chave) {
-    const titulo = obterTituloCriterio(chave) || '';
-    const match = titulo.match(/^8\.1\.\d+/);
-    if (match) return match[0];
-    return titulo || chave;
-}
-
 // Junta todas as avaliações (finalizadas e em andamento) por avaliador, com
 // dedupe por inscrição+e-mail, igual à aba Avaliações.
 function obterVotacaoPorAvaliador() {
@@ -1696,7 +1688,7 @@ function renderVotacaoTab() {
         const isAtivo = a.email === ativo.email;
         return `<button type="button" class="panel-tab${isAtivo ? ' active' : ''}" role="tab" aria-selected="${isAtivo}" onclick="alternarAbaVotacao('${escapeAttr(a.email)}')">${escapeHtml(a.nome)} <span class="panel-tab-count">${a.avaliacoes.length}</span></button>`;
     }).join('');
-    head.innerHTML = `<tr><th>Número da Proposta</th><th>Nome da Proposta</th>${chaves.map(chave => `<th class="proposal-score" title="${escapeAttr(obterTituloCriterio(chave) || '')}">${escapeHtml(obterRotuloColunaCriterio(chave))}</th>`).join('')}<th class="proposal-score">Pontuação total</th></tr>`;
+    head.innerHTML = `<tr><th>Número da Proposta</th><th>Nome da Proposta</th>${chaves.map(chave => `<th class="votacao-th-criterio">${escapeHtml(obterTituloCriterio(chave) || chave)}</th>`).join('')}<th class="proposal-score">Pontuação total</th></tr>`;
     tbody.innerHTML = ativo.avaliacoes.map(({ id, p, numero, avaliacao }) => {
         const scores = avaliacao?.scoresJson || {};
         const finalizada = avaliacaoFinalizada(avaliacao);
