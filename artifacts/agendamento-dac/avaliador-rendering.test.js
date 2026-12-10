@@ -1382,3 +1382,214 @@ test('com mínimo 2, avaliação de outro avaliador não conclui para mim, mas a
     assert.match(cardSlamConcluido, /btn-avaliado/);
     assert.match(cardSlamConcluido, /Avaliado por mim/);
 });
+
+// --- Aba Votação: notas por avaliador, colunas da rubrica atual ---
+
+const votacaoFunctionNames = [
+    'obterCriterioEliminatorioReprovado',
+    'avaliacaoFinalizada',
+    'obterChavesRubricaNiveis',
+    'ehCriterioCustomizado',
+    'obterTituloCriterio',
+    'obterNumeroProposta',
+    'obterPropostasEmOrdem',
+    'obterNomeAvaliador',
+    'obterRotuloColunaCriterio',
+    'obterVotacaoPorAvaliador',
+    'alternarAbaVotacao',
+    'renderVotacaoTab',
+    'criterioTemNotaValida',
+    'ehRubricaDeNiveis',
+    'defaultCriterios',
+    'calcularPontuacaoObtida',
+    'formatarPontuacao'
+];
+
+const chavesRubricaVotacao = [
+    '__nivel_avaliacao',
+    '__nivel_avaliacao_812',
+    '__nivel_avaliacao_813',
+    '__nivel_avaliacao_814',
+    '__nivel_avaliacao_815',
+    '__nivel_avaliacao_818'
+];
+
+function renderVotacao({
+    viewerEmail,
+    proposals,
+    scoresCache,
+    myAssessmentsCache = [],
+    allFinalizedAssessmentsCache = []
+}) {
+    const nodes = {
+        votacaoSubtabs: { innerHTML: '' },
+        votacaoHead: { innerHTML: '' },
+        votacaoRows: { innerHTML: '' },
+        votacaoTabCount: { textContent: '' }
+    };
+    const titulos = {
+        __nivel_avaliacao: '8.1.1 Caráter artístico-cultural da proposta conforme descrito no item 5.5 deste edital.',
+        __nivel_avaliacao_812: '8.1.2 Viabilidade técnica e adequação da proposta ao espaço público requerido.',
+        __nivel_avaliacao_813: '8.1.3. Experiência do proponente no desenvolvimento de ações relacionadas ao projeto inscrito.',
+        __nivel_avaliacao_814: '8.1.4. Relevância cultural e impacto social.',
+        __nivel_avaliacao_815: '8.1.5. Gratuidade.',
+        __nivel_avaliacao_818: '8.1.8. Utilização, por parte do (a) proponente, de recursos de acessibilidade comunicacional que possam contribuir com a ampliação do acesso e da inclusão.'
+    };
+    const context = {
+        document: { getElementById: id => nodes[id] || null },
+        CHAVES_RUBRICA_NIVEIS: chavesRubricaVotacao,
+        RUBRICA_NIVEL_ID: '__nivel_avaliacao',
+        RUBRICA_NIVEL_ID_812: '__nivel_avaliacao_812',
+        RUBRICA_CUSTOM_PREFIX: '__nivel_avaliacao_custom_',
+        CRITERION_TITLES_DEFAULT: titulos,
+        criterionTitles: { ...titulos },
+        customCriteria: [{
+            key: '__nivel_avaliacao_custom_1796832883055_ps0v',
+            title: 'Pontuação adicional - Acessibilidade comunicacional'
+        }],
+        // Espelha o estado ao vivo: o 8.1.8 foi removido da rubrica.
+        removedCriteria: ['__nivel_avaliacao_818'],
+        criterios: [{ peso: 0 }, { peso: 1 }, { peso: 2 }],
+        viewerEmail,
+        scoresCache,
+        myAssessmentsCache,
+        allFinalizedAssessmentsCache,
+        allUnificados: proposals,
+        escapeHtml: valor => String(valor ?? ''),
+        escapeAttr: valor => String(valor ?? '').replace(/"/g, '&quot;')
+    };
+    const source = votacaoFunctionNames.map(extractFunction).join('\n');
+    vm.runInNewContext(`let votacaoAvaliadorAtivo = null;\n${source}\nrenderVotacaoTab();`, context);
+    return { nodes, context };
+}
+
+function linhaDaVotacao(html, nomeProposta) {
+    const linha = html.split('</tr>').find(parte => parte.includes(nomeProposta));
+    assert.ok(linha, `linha de ${nomeProposta} deve existir na votação`);
+    return linha;
+}
+
+const avaliacaoFinalizadaTatiana = (id, scores) => ({
+    evaluatorEmail: 'tatiana.raquel@ufsc.br',
+    inscriptionId: id,
+    finalized: true,
+    finalizedAt: '2026-10-20T00:00:00.000Z',
+    scoresJson: scores
+});
+
+test('aba Votação mostra sub-abas por avaliador com colunas da rubrica atual', () => {
+    const propostas = [
+        { primeiraEtapa: { id: '1789407362501', evento: 'Competição Estadual de Poesia Falada - Slam SC', numeroProposta: '27' } },
+        { primeiraEtapa: { id: '1790885881925', evento: 'Canções de Ninar Combate', numeroProposta: '29' } },
+        { primeiraEtapa: { id: '1793902508319', evento: 'GUAPA', numeroProposta: '32' } }
+    ];
+    const { nodes } = renderVotacao({
+        viewerEmail: 'cristiano.mariano@grad.ufsc.br',
+        proposals: propostas,
+        scoresCache: {
+            '1789407362501': [avaliacaoFinalizadaTatiana('1789407362501', {
+                __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2,
+                __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 2, __nivel_avaliacao_818: 2
+            })],
+            '1790885881925': [avaliacaoFinalizadaTatiana('1790885881925', {
+                __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2,
+                __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 1, __nivel_avaliacao_818: 0
+            })],
+            '1793902508319': [{
+                evaluatorEmail: 'tatiana.raquel@ufsc.br',
+                inscriptionId: '1793902508319',
+                finalized: false,
+                updatedAt: '2026-12-09T15:16:00.000Z',
+                scoresJson: { __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2 }
+            }]
+        },
+        allFinalizedAssessmentsCache: [{
+            ...avaliacaoFinalizadaTatiana('1791222935326', {
+                __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2,
+                __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 2, __nivel_avaliacao_818: 2
+            }),
+            inscriptionSnapshot: { evento: 'Gravação de performance para documentário - Madrigal UDESC' }
+        }]
+    });
+    assert.equal(nodes.votacaoTabCount.textContent, '1');
+    assert.match(nodes.votacaoSubtabs.innerHTML, /Tatiana/);
+    assert.match(nodes.votacaoSubtabs.innerHTML, /4<\/span>/);
+
+    // Colunas dinâmicas: o critério novo aparece e o removido (8.1.8) some.
+    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.1/);
+    assert.match(nodes.votacaoHead.innerHTML, /8\.1\.5/);
+    assert.match(nodes.votacaoHead.innerHTML, /Pontuação adicional/);
+    assert.match(nodes.votacaoHead.innerHTML, /Pontuação total/);
+    assert.doesNotMatch(nodes.votacaoHead.innerHTML, /8\.1\.8/);
+
+    const html = nodes.votacaoRows.innerHTML;
+    // Ordem por número da proposta; a arquivada (sem número) fica por último.
+    assert.ok(html.indexOf('Slam SC') < html.indexOf('Canções de Ninar'));
+    assert.ok(html.indexOf('Canções de Ninar') < html.indexOf('GUAPA'));
+    assert.ok(html.indexOf('GUAPA') < html.indexOf('Madrigal UDESC'));
+
+    const linhaSlam = linhaDaVotacao(html, 'Slam SC');
+    assert.match(linhaSlam, /<td class="proposal-number">27<\/td>/);
+    assert.match(linhaSlam, /<td class="proposal-score">—<\/td>/);
+    assert.match(linhaSlam, /<td class="proposal-score">10<\/td>\s*$/);
+
+    const linhaCancoes = linhaDaVotacao(html, 'Canções de Ninar');
+    assert.match(linhaCancoes, /<td class="proposal-score">9<\/td>\s*$/);
+
+    const linhaGuapa = linhaDaVotacao(html, 'GUAPA');
+    assert.match(linhaGuapa, /em andamento/);
+    assert.match(linhaGuapa, /<td class="proposal-score">6<\/td>\s*$/);
+
+    const linhaMadrigal = linhaDaVotacao(html, 'Madrigal UDESC');
+    assert.match(linhaMadrigal, /<td class="proposal-number">—<\/td>/);
+    assert.match(linhaMadrigal, /<td class="proposal-score">10<\/td>\s*$/);
+});
+
+test('sub-aba troca o avaliador exibido na Votação', () => {
+    const propostas = [
+        { primeiraEtapa: { id: '1790885881925', evento: 'Canções de Ninar Combate', numeroProposta: '29' } }
+    ];
+    const scoresCache = {
+        '1790885881925': [avaliacaoFinalizadaTatiana('1790885881925', {
+            __nivel_avaliacao: 2, __nivel_avaliacao_812: 2, __nivel_avaliacao_813: 2,
+            __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 1, __nivel_avaliacao_818: 0
+        })]
+    };
+    const { nodes, context } = renderVotacao({
+        viewerEmail: 'cristiano.mariano@grad.ufsc.br',
+        proposals: propostas,
+        scoresCache
+    });
+
+    // Só a Tatiana avaliou: uma sub-aba, ativa por padrão.
+    assert.equal(nodes.votacaoTabCount.textContent, '1');
+    assert.match(nodes.votacaoRows.innerHTML, /Canções de Ninar/);
+
+    // O Cristiano avalia a mesma proposta: passam a ser duas sub-abas, mas
+    // a seleção fica na Tatiana (a aba que já estava aberta não muda sozinha).
+    scoresCache['1790885881925'].push({
+        evaluatorEmail: 'cristiano.mariano@grad.ufsc.br',
+        inscriptionId: '1790885881925',
+        finalized: true,
+        finalizedAt: '2026-12-10T00:00:00.000Z',
+        scoresJson: {
+            __nivel_avaliacao: 2, __nivel_avaliacao_812: 1, __nivel_avaliacao_813: 2,
+            __nivel_avaliacao_814: 2, __nivel_avaliacao_815: 2,
+            __nivel_avaliacao_custom_1796832883055_ps0v: 1
+        }
+    });
+    context.renderVotacaoTab();
+    assert.equal(nodes.votacaoTabCount.textContent, '2');
+    assert.match(nodes.votacaoSubtabs.innerHTML, /Cristiano/);
+    assert.match(nodes.votacaoSubtabs.innerHTML, /Tatiana/);
+    const linhaTatianaAntes = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
+    assert.match(linhaTatianaAntes, /<td class="proposal-score">9<\/td>\s*$/);
+
+    context.alternarAbaVotacao('cristiano.mariano@grad.ufsc.br');
+    const linhaCristiano = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
+    assert.match(linhaCristiano, /<td class="proposal-score">10<\/td>\s*$/);
+
+    context.alternarAbaVotacao('tatiana.raquel@ufsc.br');
+    const linhaTatiana = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
+    assert.match(linhaTatiana, /<td class="proposal-score">9<\/td>\s*$/);
+});

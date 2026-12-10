@@ -357,6 +357,9 @@
             <button type="button" class="panel-tab" id="tabBtnClassificacao" role="tab" aria-selected="false" aria-controls="painelClassificacao" onclick="alternarAbaAvaliador('classificacao')">
                 <i class="fas fa-list-ol"></i> Avaliações <span class="panel-tab-count" id="classificacaoTabCount">0</span>
             </button>
+            <button type="button" class="panel-tab" id="tabBtnVotacao" role="tab" aria-selected="false" aria-controls="painelVotacao" onclick="alternarAbaAvaliador('votacao')">
+                <i class="fas fa-vote-yea"></i> Votação <span class="panel-tab-count" id="votacaoTabCount">0</span>
+            </button>
             <button type="button" class="panel-tab" id="tabBtnCriterios" role="tab" aria-selected="false" aria-controls="painelCriterios" onclick="alternarAbaAvaliador('criterios')" hidden>
                 <i class="fas fa-sliders-h"></i> Critérios
             </button>
@@ -424,6 +427,24 @@
                     </thead>
                     <tbody id="classificacaoRows">
                         <tr><td class="ranking-empty" colspan="4">As avaliações finalizadas aparecerão aqui.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel-section" id="painelVotacao" role="tabpanel" aria-labelledby="tabBtnVotacao" hidden>
+            <div class="ranking-summary">
+                <div>
+                    <h2>Votação por avaliador</h2>
+                    <p>Notas de cada avaliador em cada proposta e critério, seguindo a rubrica atual. Um critério novo criado pelo administrador aparece aqui automaticamente; um critério removido deixa de aparecer.</p>
+                </div>
+            </div>
+            <div class="panel-tabs" id="votacaoSubtabs" role="tablist" aria-label="Avaliadores"></div>
+            <div class="ranking-table-wrap">
+                <table class="ranking-table">
+                    <thead id="votacaoHead"></thead>
+                    <tbody id="votacaoRows">
+                        <tr><td class="ranking-empty" colspan="4">As votações aparecerão aqui.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -1180,6 +1201,7 @@ function renderAvaliacaoList() {
         atualizarControlesSelecaoAvaliador();
         renderInscricoesCanceladas();
         renderClassificacaoList();
+        if (typeof renderVotacaoTab === 'function') renderVotacaoTab();
         return;
     }
 
@@ -1244,11 +1266,12 @@ function renderAvaliacaoList() {
     if (typeof renderCriteriosTab === 'function') renderCriteriosTab();
     renderInscricoesCanceladas();
     renderClassificacaoList();
+    if (typeof renderVotacaoTab === 'function') renderVotacaoTab();
 }
 
 function alternarAbaAvaliador(aba) {
     const podeGerenciarCriterios = typeof viewerCanDeleteInscricoes !== 'undefined' && viewerCanDeleteInscricoes === true;
-    const abaAtiva = ['canceladas', 'classificacao'].includes(aba) || (aba === 'criterios' && podeGerenciarCriterios)
+    const abaAtiva = ['canceladas', 'classificacao', 'votacao'].includes(aba) || (aba === 'criterios' && podeGerenciarCriterios)
         ? aba
         : 'avaliacoes';
     avaliadorTabAtiva = abaAtiva;
@@ -1256,6 +1279,7 @@ function alternarAbaAvaliador(aba) {
         ['avaliacoes', 'painelAvaliacoes', 'tabBtnAvaliacoes'],
         ['canceladas', 'painelCanceladas', 'tabBtnCanceladas'],
         ['classificacao', 'painelClassificacao', 'tabBtnClassificacao'],
+        ['votacao', 'painelVotacao', 'tabBtnVotacao'],
         ['criterios', 'painelCriterios', 'tabBtnCriterios']
     ];
     abas.forEach(([chave, painelId, botaoId]) => {
@@ -1271,6 +1295,7 @@ function alternarAbaAvaliador(aba) {
     });
     if (abaAtiva === 'canceladas') renderInscricoesCanceladas();
     if (abaAtiva === 'classificacao') renderClassificacaoList();
+    if (abaAtiva === 'votacao' && typeof renderVotacaoTab === 'function') renderVotacaoTab();
     if (abaAtiva === 'criterios' && typeof renderCriteriosTab === 'function') renderCriteriosTab();
 }
 function obterChavesAvaliacao() {
@@ -1558,6 +1583,137 @@ const cabecalhoPadraoResultadoPdf = Object.freeze({
     titulo: 'Resultado Preliminar da 2ª Fase — Propostas Externas do',
     edital: 'Edital Nº 002/2026/DAC/SeCArtE/UFSC'
 });
+
+// --- Aba Votação: notas de cada avaliador por proposta e critério ---
+// Segue a rubrica atual (obterChavesRubricaNiveis): um critério novo criado
+// pelo administrador aparece aqui automaticamente e um removido some. As
+// avaliações em andamento aparecem marcadas; as de inscrições arquivadas
+// continuam valendo, como na aba Avaliações.
+
+let votacaoAvaliadorAtivo = null;
+
+// Primeiro nome do avaliador a partir do e-mail (ex.: tatiana.raquel@ufsc.br -> Tatiana).
+function obterNomeAvaliador(email) {
+    const local = String(email || '').split('@')[0] || '';
+    const primeiro = local.split(/[._-]+/).filter(Boolean)[0] || 'Avaliador';
+    return primeiro.charAt(0).toUpperCase() + primeiro.slice(1);
+}
+
+// Rótulo curto da coluna do critério: "8.1.x" para os critérios padrão e o
+// título para os personalizados. O título completo vai no tooltip do <th>.
+function obterRotuloColunaCriterio(chave) {
+    const titulo = obterTituloCriterio(chave) || '';
+    const match = titulo.match(/^8\.1\.\d+/);
+    if (match) return match[0];
+    return titulo || chave;
+}
+
+// Junta todas as avaliações (finalizadas e em andamento) por avaliador, com
+// dedupe por inscrição+e-mail, igual à aba Avaliações.
+function obterVotacaoPorAvaliador() {
+    const propostasOrdenadas = obterPropostasEmOrdem();
+    const propostasPorId = new Map();
+    const porAvaliador = new Map();
+    const adicionarAvaliacao = (avaliacao, idFallback = '') => {
+        const id = String(avaliacao?.inscriptionId || idFallback || '').trim();
+        const email = String(avaliacao?.evaluatorEmail || '').trim().toLowerCase();
+        if (!id || !email) return;
+        const lista = porAvaliador.get(email) || [];
+        if (!lista.some(registro => String(registro.id || '').trim() === id)) {
+            const itemAtual = propostasPorId.get(id);
+            const snapshot = avaliacao?.inscriptionSnapshot && typeof avaliacao.inscriptionSnapshot === 'object'
+                ? avaliacao.inscriptionSnapshot : {};
+            const p = itemAtual?.primeiraEtapa || { id, ...snapshot };
+            const numero = snapshot.numeroProposta
+                || (itemAtual ? obterNumeroProposta(itemAtual, propostasOrdenadas) : '—');
+            lista.push({ id, p, numero, avaliacao });
+        }
+        porAvaliador.set(email, lista);
+    };
+
+    propostasOrdenadas.forEach(item => {
+        const id = String(item?.primeiraEtapa?.id || item?.primeiraEtapa?.email || '').trim();
+        if (!id) return;
+        propostasPorId.set(id, item);
+        const registros = Array.isArray(scoresCache[id]) ? scoresCache[id] : [];
+        registros.forEach(avaliacao => adicionarAvaliacao(avaliacao, id));
+    });
+    if (Array.isArray(myAssessmentsCache)) {
+        myAssessmentsCache.forEach(avaliacao => adicionarAvaliacao(avaliacao));
+    }
+    if (Array.isArray(allFinalizedAssessmentsCache)) {
+        allFinalizedAssessmentsCache.forEach(avaliacao => adicionarAvaliacao(avaliacao));
+    }
+
+    const ordenacaoNumero = (a, b) => {
+        const na = Number(a.numero);
+        const nb = Number(b.numero);
+        if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+        if (Number.isFinite(na)) return -1;
+        if (Number.isFinite(nb)) return 1;
+        return String(a.p.evento || '').localeCompare(String(b.p.evento || ''));
+    };
+    return [...porAvaliador.entries()]
+        .map(([email, avaliacoes]) => ({
+            email,
+            nome: obterNomeAvaliador(email),
+            avaliacoes: [...avaliacoes].sort(ordenacaoNumero)
+        }))
+        .sort((a, b) => {
+            const viewer = String(viewerEmail || '').trim().toLowerCase();
+            if (a.email === viewer) return -1;
+            if (b.email === viewer) return 1;
+            return a.nome.localeCompare(b.nome);
+        });
+}
+
+function alternarAbaVotacao(email) {
+    votacaoAvaliadorAtivo = String(email || '').trim().toLowerCase();
+    renderVotacaoTab();
+}
+
+function renderVotacaoTab() {
+    const subtabs = document.getElementById('votacaoSubtabs');
+    const head = document.getElementById('votacaoHead');
+    const tbody = document.getElementById('votacaoRows');
+    const count = document.getElementById('votacaoTabCount');
+    if (!subtabs || !head || !tbody) return;
+    const chaves = typeof obterChavesRubricaNiveis === 'function' ? obterChavesRubricaNiveis() : CHAVES_RUBRICA_NIVEIS;
+    const avaliadores = obterVotacaoPorAvaliador();
+    if (count) count.textContent = String(avaliadores.length);
+    if (!avaliadores.length) {
+        subtabs.innerHTML = '';
+        head.innerHTML = '';
+        tbody.innerHTML = '<tr><td class="ranking-empty" colspan="4">Nenhuma avaliação registrada ainda.</td></tr>';
+        return;
+    }
+    const viewer = String(viewerEmail || '').trim().toLowerCase();
+    const ativo = avaliadores.find(a => a.email === votacaoAvaliadorAtivo)
+        || avaliadores.find(a => a.email === viewer)
+        || avaliadores[0];
+    votacaoAvaliadorAtivo = ativo.email;
+    subtabs.innerHTML = avaliadores.map(a => {
+        const isAtivo = a.email === ativo.email;
+        return `<button type="button" class="panel-tab${isAtivo ? ' active' : ''}" role="tab" aria-selected="${isAtivo}" onclick="alternarAbaVotacao('${escapeAttr(a.email)}')">${escapeHtml(a.nome)} <span class="panel-tab-count">${a.avaliacoes.length}</span></button>`;
+    }).join('');
+    head.innerHTML = `<tr><th>Número da Proposta</th><th>Nome da Proposta</th>${chaves.map(chave => `<th class="proposal-score" title="${escapeAttr(obterTituloCriterio(chave) || '')}">${escapeHtml(obterRotuloColunaCriterio(chave))}</th>`).join('')}<th class="proposal-score">Pontuação total</th></tr>`;
+    tbody.innerHTML = ativo.avaliacoes.map(({ id, p, numero, avaliacao }) => {
+        const scores = avaliacao?.scoresJson || {};
+        const finalizada = avaliacaoFinalizada(avaliacao);
+        const reprovacao = obterCriterioEliminatorioReprovado(scores);
+        const total = calcularPontuacaoObtida(scores);
+        const tags = [
+            finalizada ? '' : '<span class="av-status">em andamento</span>',
+            reprovacao ? `<span class="av-status rejected"><i class="fas fa-ban"></i> Reprovada · item ${escapeHtml(reprovacao.item)}</span>` : ''
+        ].filter(Boolean).join(' ');
+        const celulas = chaves.map(chave => {
+            const valor = scores[chave];
+            const temNota = criterioTemNotaValida(scores, chave);
+            return `<td class="proposal-score">${temNota ? escapeHtml(String(valor)) : '—'}</td>`;
+        }).join('');
+        return `<tr><td class="proposal-number">${escapeHtml(String(numero))}</td><td>${escapeHtml(p.evento || p.nome || id)}${tags ? ` ${tags}` : ''}</td>${celulas}<td class="proposal-score">${escapeHtml(formatarPontuacao(total))}</td></tr>`;
+    }).join('');
+}
 let rascunhoResultadoPdf = null;
 
 function prepararLinhasResultadoPdf() {
