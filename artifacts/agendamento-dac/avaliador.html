@@ -1028,7 +1028,6 @@ function obterConclusaoInscricao(item) {
 }
 
 function podeContinuarAvaliacao(
-    resultadoItem817,
     avaliacoes = [],
     scoresAtuais = {},
     scoresSalvosAvaliadorAtual = {}
@@ -1038,8 +1037,7 @@ function podeContinuarAvaliacao(
         desclassificacaoSalva
         && obterCriterioEliminatorioReprovado(scoresSalvosAvaliadorAtual)
     );
-    return resultadoItem817?.status === 'aprovado'
-        && (!desclassificacaoSalva || podeCorrigirReprovacaoPropria)
+    return (!desclassificacaoSalva || podeCorrigirReprovacaoPropria)
         && (!obterCriterioEliminatorioReprovado(scoresAtuais) || podeCorrigirReprovacaoPropria);
 }
 
@@ -2418,79 +2416,8 @@ function renderDocumentosRestantesDrawer(item) {
     return renderDocumentosDrawer({ ...item, primeiraEtapa: { ...p, documentos } });
 }
 
-function avaliarItem817(etapas = {}) {
-    const diasReservados = new Set();
-    let existeDataInvalida = false;
-    const grupos = etapas && typeof etapas === 'object' ? Object.values(etapas) : [];
-
-    grupos.forEach(grupo => {
-        const itens = Array.isArray(grupo) ? grupo : [grupo];
-        itens.forEach(item => {
-            if (!item) return;
-            const valor = typeof item === 'string' ? item : item.data;
-            const texto = String(valor || '').trim();
-            let correspondencia = texto.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-            if (!correspondencia) {
-                const brasileira = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-                if (brasileira) correspondencia = [brasileira[0], brasileira[3], brasileira[2], brasileira[1]];
-            }
-            if (!correspondencia) {
-                existeDataInvalida = true;
-                return;
-            }
-
-            const ano = Number(correspondencia[1]);
-            const mes = Number(correspondencia[2]);
-            const dia = Number(correspondencia[3]);
-            const data = new Date(Date.UTC(ano, mes - 1, dia));
-            if (data.getUTCFullYear() !== ano || data.getUTCMonth() !== mes - 1 || data.getUTCDate() !== dia) {
-                existeDataInvalida = true;
-                return;
-            }
-            diasReservados.add(Math.floor(data.getTime() / 86400000));
-        });
-    });
-
-    if (existeDataInvalida || diasReservados.size === 0) {
-        return {
-            status: 'nao-verificavel',
-            detalhe: 'Não foi possível confirmar todas as datas de reserva. Confira o cronograma; os demais critérios ficam bloqueados.'
-        };
-    }
-
-    const diasOrdenados = [...diasReservados].sort((a, b) => a - b);
-    let sequenciaAtual = 1;
-    let maiorSequencia = 1;
-    for (let indice = 1; indice < diasOrdenados.length; indice += 1) {
-        sequenciaAtual = diasOrdenados[indice] === diasOrdenados[indice - 1] + 1
-            ? sequenciaAtual + 1
-            : 1;
-        maiorSequencia = Math.max(maiorSequencia, sequenciaAtual);
-    }
-
-    const motivos = [];
-    if (diasOrdenados.length > 6) {
-        motivos.push(`${diasOrdenados.length} dias de reserva no total (limite: 6)`);
-    }
-    if (maiorSequencia > 3) {
-        motivos.push(`${maiorSequencia} dias seguidos (limite: 3)`);
-    }
-    if (motivos.length) {
-        return {
-            status: 'reprovado',
-            detalhe: `Inscrição desclassificada: ${motivos.join(' e ')}. Os demais critérios não são exibidos.`
-        };
-    }
-
-    return {
-        status: 'aprovado',
-        detalhe: `${diasOrdenados.length} ${diasOrdenados.length === 1 ? 'dia reservado' : 'dias reservados'}; maior sequência de ${maiorSequencia}.`
-    };
-}
-
 function renderDrawerContent(item, existingScores = {}) {
     const p = item?.primeiraEtapa || {};
-    const resultadoItem817 = avaliarItem817(p.etapas);
     const id = obterIdInscricaoAvaliador(item);
     const indiceItem = allUnificados.indexOf(item);
     const scoresEmEdicao = currentAvaliacaoIndex === indiceItem ? currentAvaliacaoScores : existingScores;
@@ -2512,7 +2439,6 @@ function renderDrawerContent(item, existingScores = {}) {
     const salvandoDesclassificacao = desclassificacaoLocalPendente
         && desclassificacaoAutomaticaEmAndamento === chaveDesclassificacao;
     const mostrarRubricas = podeContinuarAvaliacao(
-        resultadoItem817,
         obterAvaliacoesContadas(avaliacoesInscricao),
         scoresEmEdicao,
         existingScores
@@ -2557,7 +2483,6 @@ function renderDrawerContent(item, existingScores = {}) {
             <h4 class="drawer-files-heading"><i class="fas fa-paperclip"></i> Arquivos enviados</h4>
             ${renderDocumentosRestantesDrawer(item)}
         </div>
-        ${resultadoItem817.status !== 'aprovado' ? renderItem817Box(resultadoItem817) : ''}
         ${desclassificacao ? `
         <div class="drawer-schedule-eligibility" role="status" aria-live="polite" data-eliminatory-item="${escapeAttr(desclassificacao.item)}" style="margin-top:12px;padding:11px 13px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#991b1b">
             <strong>Item ${escapeHtml(desclassificacao.item)} — Reprovada</strong>
@@ -2767,17 +2692,6 @@ function obterBlocosCriterio(criterionKey) {
     }
     const padrao = (typeof BLOCOS_PADRAO_CRITERIO === 'object' && BLOCOS_PADRAO_CRITERIO) ? BLOCOS_PADRAO_CRITERIO[criterionKey] : null;
     return Array.isArray(padrao) ? [...padrao] : [];
-}
-
-function renderItem817Box(resultadoItem817) {
-    const cores = {
-        aprovado: ['#bbf7d0', '#f0fdf4', '#166534', 'Aprovado'],
-        reprovado: ['#fecaca', '#fef2f2', '#991b1b', 'Reprovado']
-    }[resultadoItem817.status] || ['#fde68a', '#fffbeb', '#92400e', 'Não verificável'];
-    return `<div class="drawer-schedule-eligibility" role="status" aria-live="polite" data-item-817-status="${resultadoItem817.status}" style="margin-top:12px;padding:11px 13px;border:1px solid ${cores[0]};border-radius:8px;background:${cores[1]};color:${cores[2]}">
-        <strong>Item 8.1.7 — ${cores[3]}</strong>
-        <span>${escapeHtml(resultadoItem817.detalhe)}</span>
-    </div>`;
 }
 
 function renderCronogramaDrawer(item) {

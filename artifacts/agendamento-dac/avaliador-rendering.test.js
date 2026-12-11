@@ -645,20 +645,18 @@ test('bloqueia as rubricas após reprovação eliminatória salva ou recém-sele
         }
     );
 
-    assert.equal(functions.podeContinuarAvaliacao({ status: 'aprovado' }, [], { __nivel_avaliacao: 0 }), false);
-    assert.equal(functions.podeContinuarAvaliacao({ status: 'aprovado' }, [
+    assert.equal(functions.podeContinuarAvaliacao([], { __nivel_avaliacao: 0 }), false);
+    assert.equal(functions.podeContinuarAvaliacao([
         { scoresJson: { __nivel_avaliacao_812: 0 } }
     ], { __nivel_avaliacao: 2 }), false);
-    assert.equal(functions.podeContinuarAvaliacao({ status: 'aprovado' }, [], { __nivel_avaliacao: 1 }), true);
-    assert.equal(functions.podeContinuarAvaliacao({ status: 'reprovado' }, [], {}), false);
+    assert.equal(functions.podeContinuarAvaliacao([], { __nivel_avaliacao: 1 }), true);
+    assert.equal(functions.podeContinuarAvaliacao([], {}), true);
     assert.equal(functions.podeContinuarAvaliacao(
-        { status: 'aprovado' },
         [{ scoresJson: { __nivel_avaliacao: 0 } }],
         { __nivel_avaliacao: 0 },
         { __nivel_avaliacao: 0 }
     ), true);
     assert.equal(functions.podeContinuarAvaliacao(
-        { status: 'aprovado' },
         [{ scoresJson: { __nivel_avaliacao: 0 } }],
         { __nivel_avaliacao: 2 },
         { __nivel_avaliacao: 2 }
@@ -1807,8 +1805,6 @@ test('blocos Projetos DAC e Cronograma do evento mostram os dados da inscrição
         extractFunction('normalizarCampoDestaqueDrawer'),
         extractFunction('obterDadosProjetosDrawer'),
         extractFunction('formatarEtapaDrawer'),
-        extractFunction('avaliarItem817'),
-        extractFunction('renderItem817Box'),
         extractFunction('renderCronogramaDrawer'),
         extractFunction('renderBlocoDadosCriterio')
     ].join('\n');
@@ -1875,8 +1871,10 @@ test('blocos Projetos DAC e Cronograma do evento mostram os dados da inscrição
     assert.match(htmlSemCronograma, /Sem dias de evento agendados via site/);
     assert.doesNotMatch(htmlSemCronograma, /Item 8\.1\.7/);
 
-    // O cronograma fixo saiu da avaliação; o 8.1.7 só aparece fixo quando bloqueia.
+    // O cronograma fixo saiu da avaliação e a mensagem do 8.1.7 não aparece mais
+    // (a contagem dos dias reservados é manual).
     const drawerSource = extractFunction('renderDrawerContent');
     assert.doesNotMatch(drawerSource, /Cronograma agendado/);
-    assert.match(drawerSource, /resultadoItem817\.status !== 'aprovado'/);
+    assert.doesNotMatch(drawerSource, /Item 8\.1\.7/);
+    assert.doesNotMatch(drawerSource, /renderItem817Box/);
 });
