@@ -174,7 +174,7 @@
         .ranking-pdf-button[hidden]{display:none}
         .ranking-table-wrap{overflow:auto;border:1px solid #cbd5e1;border-radius:10px;background:#fff}
         .ranking-table{width:100%;min-width:680px;border-collapse:collapse;font-size:13px}
-        .ranking-table th{padding:12px 14px;background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;text-align:left;font-weight:800;border:1px solid #3b82f6}
+        .ranking-table th{padding:12px 14px;background:#2563eb;color:#fff;text-align:left;font-weight:800;border:1px solid #3b82f6}
         .ranking-table td{padding:10px 14px;border:1px solid #d5dbe2;color:#263238}
         .ranking-table tbody tr:nth-child(even){background:#f8fbff}
         .ranking-table tbody tr:hover{background:#eff6ff}
@@ -356,7 +356,7 @@
             <button type="button" class="panel-tab" id="tabBtnCanceladas" role="tab" aria-selected="false" aria-controls="painelCanceladas" onclick="alternarAbaAvaliador('canceladas')">
                 <i class="fas fa-ban"></i> Inscrições canceladas <span class="panel-tab-count" id="canceladasTabCount">0</span>
             </button>
-            <button type="button" class="panel-tab" id="tabBtnClassificacao" role="tab" aria-selected="false" aria-controls="painelClassificacao" onclick="alternarAbaAvaliador('classificacao')">
+            <button type="button" class="panel-tab" id="tabBtnClassificacao" role="tab" aria-selected="false" aria-controls="painelClassificacao" onclick="alternarAbaAvaliador('classificacao')" hidden>
                 <i class="fas fa-list-ol"></i> Avaliações <span class="panel-tab-count" id="classificacaoTabCount">0</span>
             </button>
             <button type="button" class="panel-tab" id="tabBtnVotacao" role="tab" aria-selected="false" aria-controls="painelVotacao" onclick="alternarAbaAvaliador('votacao')">
@@ -786,6 +786,9 @@ async function initApp() {
     document.getElementById('roleBadge').textContent = `Avaliador: ${viewerEmail}`;
     const tabBtnCriterios = document.getElementById('tabBtnCriterios');
     if (tabBtnCriterios) tabBtnCriterios.hidden = viewerCanDeleteInscricoes !== true;
+    // A aba Avaliações (concluídas) é só de quem tem a chave Administração.
+    const tabBtnClassificacao = document.getElementById('tabBtnClassificacao');
+    if (tabBtnClassificacao) tabBtnClassificacao.hidden = viewerCanDeleteInscricoes !== true;
     await Promise.all([loadCriteria(), loadCriterionTitles(), loadCriterionDetails(), loadCustomCriteria(), loadCriterionOrder(), loadRemovedCriteria(), loadConfig()]);
     await loadData();
 }
@@ -1288,8 +1291,10 @@ function renderAvaliacaoList() {
 }
 
 function alternarAbaAvaliador(aba) {
-    const podeGerenciarCriterios = typeof viewerCanDeleteInscricoes !== 'undefined' && viewerCanDeleteInscricoes === true;
-    const abaAtiva = ['canceladas', 'classificacao', 'votacao'].includes(aba) || (aba === 'criterios' && podeGerenciarCriterios)
+    // Chave Administração: libera as abas Avaliações e Critérios.
+    const temAdministracao = typeof viewerCanDeleteInscricoes !== 'undefined' && viewerCanDeleteInscricoes === true;
+    const abaAtiva = ['canceladas', 'votacao'].includes(aba)
+        || (['classificacao', 'criterios'].includes(aba) && temAdministracao)
         ? aba
         : 'avaliacoes';
     avaliadorTabAtiva = abaAtiva;
@@ -1308,7 +1313,7 @@ function alternarAbaAvaliador(aba) {
         if (botao) {
             botao.classList.toggle('active', ativo);
             botao.setAttribute('aria-selected', String(ativo));
-            if (chave === 'criterios') botao.hidden = !podeGerenciarCriterios;
+            if (chave === 'criterios' || chave === 'classificacao') botao.hidden = !temAdministracao;
         }
     });
     if (abaAtiva === 'canceladas') renderInscricoesCanceladas();

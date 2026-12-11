@@ -3866,12 +3866,12 @@ function renderAvaliadores() {
                         <span class="av-permission-slider" aria-hidden="true"></span>
                     </span>
                 </label>
-                <label class="av-permission-control" title="Permite excluir inscrições no painel de avaliações">
-                    <span>Pode excluir inscrições</span>
+                <label class="av-permission-control" title="Administração: excluir inscrições, ver a aba Avaliações e gerenciar critérios no painel do avaliador">
+                    <span>Administração</span>
                     <span class="av-permission-switch">
                         <input type="checkbox" class="av-delete-permission-toggle"
                             data-evaluator-id="${escapeHtml(a.id || '')}"
-                            aria-label="Permitir que ${escapeHtml(a.nome || a.email || 'este avaliador')} exclua inscrições"
+                            aria-label="Dar administração a ${escapeHtml(a.nome || a.email || 'este avaliador')}"
                             ${a.podeExcluirInscricoes === true ? 'checked' : ''}>
                         <span class="av-permission-slider" aria-hidden="true"></span>
                     </span>
@@ -3928,12 +3928,12 @@ async function atualizarPermissaoExclusaoAvaliador(toggle) {
     toggle.disabled = true;
     const confirmacao = await showConfirmDialog(
         podeExcluirInscricoes
-            ? `Autorizar ${avaliador.nome || avaliador.email} a excluir qualquer inscrição e os eventos associados?`
-            : `Revogar de ${avaliador.nome || avaliador.email} a permissão para excluir inscrições?`,
+            ? `Dar administração a ${avaliador.nome || avaliador.email}? Poderá excluir qualquer inscrição e os eventos associados, ver a aba Avaliações e gerenciar critérios.`
+            : `Revogar a administração de ${avaliador.nome || avaliador.email}?`,
         {
             requirePassword: true,
             danger: podeExcluirInscricoes,
-            title: podeExcluirInscricoes ? 'Autorizar exclusões' : 'Revogar autorização',
+            title: podeExcluirInscricoes ? 'Autorizar administração' : 'Revogar administração',
             confirmLabel: podeExcluirInscricoes ? 'Autorizar' : 'Revogar'
         }
     );

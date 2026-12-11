@@ -1903,3 +1903,23 @@ test('rotas de sessão/logout com dois segmentos estão no vercel.json', () => {
         assert.ok(srcs.includes(rota), `vercel.json deve rotear ${rota} (sem isso a Vercel responde 404)`);
     }
 });
+
+test('chave Administração: rótulo no admin, aba Avaliações restrita e cabeçalho azul sólido', () => {
+    const admin = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+    assert.match(admin, /<span>Administração<\/span>/);
+    assert.doesNotMatch(admin, /<span>Pode excluir inscrições<\/span>/);
+
+    // Aba Avaliações (classificacao) só aparece/abre com a chave ativa,
+    // igual à aba Critérios.
+    assert.match(html, /id="tabBtnClassificacao"[^>]*hidden>/);
+    assert.match(html, /tabBtnClassificacao\.hidden = viewerCanDeleteInscricoes !== true/);
+    const alternar = extractFunction('alternarAbaAvaliador');
+    assert.match(alternar, /\['classificacao', 'criterios'\]\.includes\(aba\) && temAdministracao/);
+    assert.match(alternar, /chave === 'criterios' \|\| chave === 'classificacao'\) botao\.hidden = !temAdministracao/);
+
+    // Cabeçalho das tabelas (Votação e Avaliações concluídas) em azul
+    // sólido #2563eb, o mesmo do botão Pré-visualizar e gerar PDF.
+    assert.match(html, /\.ranking-table th\{[^}]*background:#2563eb;/);
+    assert.doesNotMatch(html, /\.ranking-table th\{[^}]*linear-gradient/);
+    assert.match(html, /\.btn-refresh\{background:#2563eb;color:#fff\}/);
+});
