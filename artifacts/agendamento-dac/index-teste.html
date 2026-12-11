@@ -1491,8 +1491,8 @@
                 <p>No caso de propostas externas de apresentações públicas gratuitas, poderá ser concedida isenção da taxa de locação mediante a vinculação do evento a um dos projetos de extensão do DAC.</p>
                 <p>Caso tenha interesse nessa modalidade, escolha um dos projetos de extensão apresentados abaixo.</p>
                 <p>Os projetos de extensão do DAC contam com uma equipe do setor responsável pela coordenação das atividades e pela produção geral das ações. Dessa forma, o próprio DAC atua como proponente e presta apoio à produção da atividade.</p>
-                <p>Para conhecer melhor cada projeto, clique nos links abaixo:</p>
-                <ul>
+                <p id="projetosDacLinksIntro">Para conhecer melhor cada projeto, clique nos links abaixo:</p>
+                <ul id="projetosDacLinks">
                     <li><a class="projeto-info-link" href="https://dac.ufsc.br/projeto_em_cena/" target="_blank" rel="noopener noreferrer">Em Cena - Carmen Fossari</a></li>
                     <li><a class="projeto-info-link" href="https://dac.ufsc.br/projeto-1230/" target="_blank" rel="noopener noreferrer">Projeto 12:30</a></li>
                     <li><a class="projeto-info-link" href="https://dac.ufsc.br/projeto-igrejinha-musical/" target="_blank" rel="noopener noreferrer">Projeto Igrejinha Musical</a></li>
@@ -1501,7 +1501,7 @@
         </div>
         <div class="proposal-card">
             <label>Tem interesse em inserir a proposta na programação de um dos projetos do DAC? Se sim, qual?</label>
-            <div class="proposal-options gratuidade-projeto-options">
+            <div class="proposal-options gratuidade-projeto-options" id="projetosDacOpcoes">
                 <label class="proposal-option projeto-option">
                     <input type="radio" name="projetoDacTeste" value="Em Cena - Carmen Fossari">
                     <span>Em Cena - Carmen Fossari</span>
@@ -1677,6 +1677,43 @@
         fetchAvailability();
         setInterval(fetchAvailability, 120000);
 
+        // Projetos do DAC ativos (configurados no admin): os que têm link
+        // aparecem clicáveis na lista de informações; sem link, só o nome.
+        // A opção de produção própria é fixa e sempre aparece por último.
+        function renderProjetosDacFormulario(projetos) {
+            if (!Array.isArray(projetos)) return;
+            const escapar = (texto) => String(texto ?? '').replace(/[&<>"']/g, (c) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+            const ativos = projetos.filter(p => p && p.nome && p.ativo !== false);
+            const linkValido = (p) => /^https?:\/\//i.test(String(p.link || '')) ? String(p.link) : '';
+
+            const intro = document.getElementById('projetosDacLinksIntro');
+            const listaLinks = document.getElementById('projetosDacLinks');
+            if (listaLinks) {
+                const algumComLink = ativos.some(p => linkValido(p));
+                if (intro) intro.style.display = algumComLink ? '' : 'none';
+                listaLinks.style.display = algumComLink ? '' : 'none';
+                listaLinks.innerHTML = ativos.map(p => {
+                    const link = linkValido(p);
+                    return link
+                        ? `<li><a class="projeto-info-link" href="${escapar(link)}" target="_blank" rel="noopener noreferrer">${escapar(p.nome)}</a></li>`
+                        : `<li>${escapar(p.nome)}</li>`;
+                }).join('');
+            }
+
+            const opcoes = document.getElementById('projetosDacOpcoes');
+            if (opcoes) {
+                const selecionado = opcoes.querySelector('input[name="projetoDacTeste"]:checked')?.value;
+                const opcao = (valor) => `<label class="proposal-option projeto-option">
+                    <input type="radio" name="projetoDacTeste" value="${escapar(valor)}"${valor === selecionado ? ' checked' : ''}>
+                    <span>${escapar(valor)}</span>
+                </label>`;
+                opcoes.innerHTML = ativos.map(p => opcao(p.nome)).join('')
+                    + opcao('Não, pretendo fazer com produção própria.');
+            }
+        }
+
         async function carregarTituloPagina() {
             try {
                 const r = await fetch('/api/config');
@@ -1686,6 +1723,7 @@
                 if (elTopo) elTopo.textContent = titulo;
                 document.querySelectorAll('.tituloPaginaAgendamentoEl').forEach(el => el.textContent = titulo);
                 aplicarBotoesHome(c.botoesHome, c.mostrarBotoesDesativados !== false);
+                renderProjetosDacFormulario(c.projetosDac);
                 if (c.mensagemBotoesDesativados) mensagemBotoesDesativados = c.mensagemBotoesDesativados;
             } catch (e) {}
         }

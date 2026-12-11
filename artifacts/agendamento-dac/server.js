@@ -78,6 +78,7 @@ const {
     createOfficializedCalendarBlocks
 } = require('./schedule-time-conflicts');
 const { validateScheduleRules } = require('./schedule-rules');
+const { PROJETOS_DAC_PADRAO, normalizarProjetosDac } = require('./projetos-dac');
 const {
     createCalendarContactNoteService
 } = require('./calendar-contact-note');
@@ -674,6 +675,22 @@ let SOMENTE_FINSEMANA = false; // Se true, inscrições só são aceitas de qui 
 let BLOQUEAR_MANHA_FIMDESEMANA = false; // Se true, bloqueia os horários da manhã (8h às 12h30) aos sábados e domingos
 
 const CONFIG_KEY = 'agendamentos_config';
+
+// Projetos do DAC oferecidos no formulário de inscrição (lista editável no
+// admin, em Configurações → Formulários). Chave própria no Redis para a
+// gravação geral de configurações nunca apagar a lista.
+const PROJETOS_DAC_KEY = 'projetos_dac';
+async function obterProjetosDac() {
+    if (redis) {
+        try {
+            const projetos = normalizarProjetosDac(parseRedisValue(await redis.get(PROJETOS_DAC_KEY)));
+            if (projetos) return projetos;
+        } catch (error) {
+            console.warn('[Projetos DAC] Não foi possível ler a lista do Redis:', error.message);
+        }
+    }
+    return PROJETOS_DAC_PADRAO.map(projeto => ({ ...projeto }));
+}
 async function obterNumeroAvaliadoresCadastrados() {
     if (!redis) return null;
     try {
@@ -1136,7 +1153,31 @@ app.get('/api/debug', async (req, res) => {
 app.get('/api/config', async (req, res) => {
     const configs = await getConfigs('GET /api/config');
     const avaliacoesNecessariasEfetivas = await obterAvaliacoesNecessariasEfetivas(configs);
-    res.json({ ...configs, avaliacoesNecessariasEfetivas });
+    const projetosDac = await obterProjetosDac();
+    res.json({ ...configs, avaliacoesNecessariasEfetivas, projetosDac });
+});
+
+// Salva a lista de projetos do DAC do formulário de inscrição (ativar,
+// desativar e adicionar projetos, com link opcional).
+app.post('/api/admin/projetos-dac', requireAdminSession, async (req, res) => {
+    const projetos = normalizarProjetosDac(req.body?.projetos);
+    if (!projetos) {
+        return res.status(400).json({ success: false, error: 'Informe a lista de projetos do DAC.' });
+    }
+    if (!redis) {
+        return res.status(500).json({ success: false, error: 'Redis indisponível; a lista não pôde ser persistida.' });
+    }
+    try {
+        await redis.set(PROJETOS_DAC_KEY, projetos);
+        const verificado = normalizarProjetosDac(parseRedisValue(await redis.get(PROJETOS_DAC_KEY)));
+        if (JSON.stringify(verificado) !== JSON.stringify(projetos)) {
+            return res.status(500).json({ success: false, error: 'O servidor não confirmou a lista de projetos.' });
+        }
+        res.json({ success: true, projetos });
+    } catch (error) {
+        console.error('[Projetos DAC] ❌ Erro ao salvar:', error.message);
+        res.status(500).json({ success: false, error: 'Falha ao persistir a lista de projetos.' });
+    }
 });
 
 // Rota para salvar configurações (administrativa)

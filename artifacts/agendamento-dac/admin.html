@@ -543,6 +543,17 @@
                     <button class="btn-top btn-purple" style="margin-top:12px;background:#2563eb;border-color:#2563eb" onclick="saveConfigs()"><i class="fas fa-save"></i> Salvar Título</button>
                 </div>
 
+                <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:18px;margin-bottom:18px">
+                    <h4 style="font-size:15px;color:#222;margin:0 0 8px;display:flex;align-items:center;gap:8px"><i class="fas fa-list" style="color:#2563eb"></i> Projetos do DAC no Formulário</h4>
+                    <p style="font-size:12px;color:#666;margin:0 0 14px;line-height:1.5">Projetos que o proponente pode escolher ao se inscrever. Desative um projeto descontinuado para ele sumir do formulário, ou adicione um novo. O link é opcional: com link, o nome do projeto aparece clicável na página de inscrição; sem link, aparece só o nome.</p>
+                    <div id="cfgProjetosDacLista"></div>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px">
+                        <button type="button" class="btn-top" onclick="adicionarProjetoDacAdmin()"><i class="fas fa-plus"></i> Adicionar projeto</button>
+                        <button type="button" class="btn-top btn-purple" style="background:#2563eb;border-color:#2563eb" onclick="salvarProjetosDacAdmin()"><i class="fas fa-save"></i> Salvar projetos</button>
+                    </div>
+                    <p id="cfgProjetosDacStatus" role="status" aria-live="polite" style="font-size:12px;min-height:16px;margin:8px 0 0;color:#666"></p>
+                </div>
+
                 <!-- Controle dos botões da tela inicial -->
                 <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:18px;margin-bottom:18px">
                     <h4 style="font-size:15px;color:#222;margin:0 0 14px;display:flex;align-items:center;gap:8px"><i class="fas fa-cog" style="color:#2563eb"></i> Controle da Página Inicial</h4>
@@ -4120,6 +4131,70 @@ async function saveCriteria() {
 // ══════════════════════════════════════════════════
 // CONFIGURAÇÕES
 // ══════════════════════════════════════════════════
+function linhaProjetoDacAdmin(projeto = {}) {
+    const nome = escapeHtml(projeto.nome || '');
+    const link = escapeHtml(projeto.link || '');
+    const ativo = projeto.ativo !== false;
+    return `<div class="cfg-projeto-dac-row" style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+        <label class="switch" title="Mostrar no formulário de inscrição">
+            <input type="checkbox" class="cfg-projeto-ativo" ${ativo ? 'checked' : ''} aria-label="Mostrar projeto no formulário">
+            <span class="slider"></span>
+        </label>
+        <input type="text" class="form-input cfg-projeto-nome" value="${nome}" placeholder="Nome do projeto" maxlength="80" style="flex:1;min-width:180px">
+        <input type="text" class="form-input cfg-projeto-link" value="${link}" placeholder="Link (opcional) https://..." maxlength="300" style="flex:1;min-width:180px">
+        <button type="button" class="btn-top" title="Remover projeto da lista" onclick="this.closest('.cfg-projeto-dac-row').remove()"><i class="fas fa-trash"></i></button>
+    </div>`;
+}
+
+function renderProjetosDacAdmin(projetos) {
+    const lista = document.getElementById('cfgProjetosDacLista');
+    if (!lista) return;
+    const itens = Array.isArray(projetos) ? projetos : [];
+    lista.innerHTML = itens.map(linhaProjetoDacAdmin).join('');
+}
+
+function adicionarProjetoDacAdmin() {
+    const lista = document.getElementById('cfgProjetosDacLista');
+    if (!lista) return;
+    lista.insertAdjacentHTML('beforeend', linhaProjetoDacAdmin({ ativo: true }));
+    lista.querySelector('.cfg-projeto-dac-row:last-child .cfg-projeto-nome')?.focus();
+}
+
+async function salvarProjetosDacAdmin() {
+    const status = document.getElementById('cfgProjetosDacStatus');
+    const projetos = [];
+    for (const linha of document.querySelectorAll('.cfg-projeto-dac-row')) {
+        const nome = linha.querySelector('.cfg-projeto-nome').value.trim();
+        const link = linha.querySelector('.cfg-projeto-link').value.trim();
+        const ativo = linha.querySelector('.cfg-projeto-ativo').checked;
+        if (!nome) {
+            if (status) { status.style.color = '#dc2626'; status.textContent = 'Preencha o nome de todos os projetos (ou remova a linha vazia).'; }
+            linha.querySelector('.cfg-projeto-nome').focus();
+            return;
+        }
+        if (link && !/^https?:\/\//i.test(link)) {
+            if (status) { status.style.color = '#dc2626'; status.textContent = `O link de "${nome}" precisa começar com http:// ou https:// (ou deixe o campo vazio).`; }
+            linha.querySelector('.cfg-projeto-link').focus();
+            return;
+        }
+        projetos.push({ nome, link, ativo });
+    }
+    try {
+        if (status) { status.style.color = '#666'; status.textContent = 'Salvando...'; }
+        const r = await fetch('/api/admin/projetos-dac', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projetos })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.success) throw new Error(d.error || 'Falha desconhecida.');
+        renderProjetosDacAdmin(d.projetos);
+        if (status) { status.style.color = '#15803d'; status.textContent = 'Projetos salvos! O formulário de inscrição já mostra a lista atualizada.'; }
+    } catch (e) {
+        if (status) { status.style.color = '#dc2626'; status.textContent = 'Erro ao salvar: ' + e.message; }
+    }
+}
+
 async function loadConfigs() {
     try {
         const r = await fetch('/api/config');
@@ -4173,6 +4248,7 @@ async function loadConfigs() {
         datasLiberadas = Array.isArray(c.datasLiberadas) ? c.datasLiberadas : [];
         renderDatasBloqueadas();
         renderDatasLiberadas();
+        renderProjetosDacAdmin(c.projetosDac);
         carregarStatusTokenAcessoRapido();
     } catch(e) {}
 }
