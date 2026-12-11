@@ -44,8 +44,18 @@ function normalizeScheduleLocation(value) {
     return normalized;
 }
 
+// Homologação = envio do termo de autorização: a partir dele os horários
+// bloqueiam de vez. Registros antigos com termo enviado e sem a marca de
+// oficialização também contam; reverter a oficialização no admin
+// (horariosOficializados === false) volta a liberar para disputa.
+function horariosHomologados(registration) {
+    if (registration?.horariosOficializados === true) return true;
+    return Boolean(registration?.termoLinkEnviadoEm)
+        && registration?.horariosOficializados !== false;
+}
+
 function shouldBlockScheduleConflict(registration, allowCompetition) {
-    return allowCompetition !== true || registration?.horariosOficializados === true;
+    return allowCompetition !== true || horariosHomologados(registration);
 }
 
 function classifyCalendarEventSource(event, officializedRegistrationIds, serviceAccountEmail = '') {
@@ -145,6 +155,11 @@ function scheduleConflictsWithCalendarEvents(
 
         return (events || []).some(event => {
             if (!event || event.status === 'cancelled') return false;
+            // Horário só solicitado via sistema (não homologado) está em
+            // disputa: pode ser escolhido por outra inscrição, então o
+            // intervalo de descanso não pode bloqueá-lo. Evento manual
+            // ou homologado (source 'manual') continua exigindo 1h.
+            if (locationOptions.allowCompetition === true && event.source === 'sistema') return false;
             if (excludedRegistrationId && String(event.registrationId || '') === excludedRegistrationId) return false;
 
             if (locationOptions.compareDifferentLocations === false) {
@@ -172,6 +187,7 @@ module.exports = {
     intervalsConflict,
     parseTimeRange,
     shouldBlockScheduleConflict,
+    horariosHomologados,
     classifyCalendarEventSource,
     createOfficializedCalendarBlocks,
     schedulesConflict,

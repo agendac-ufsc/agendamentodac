@@ -73,6 +73,7 @@ const {
     schedulesConflict,
     scheduleConflictsWithCalendarEvents,
     shouldBlockScheduleConflict,
+    horariosHomologados,
     usesMinimumRestInterval,
     classifyCalendarEventSource,
     createOfficializedCalendarBlocks
@@ -1308,7 +1309,7 @@ app.get('/api/disponibilidade', async (req, res) => {
         ]);
         const officializedRegistrationIds = new Set(
             agendamentos
-                .filter(item => item?.horariosOficializados === true && item?.id)
+                .filter(item => horariosHomologados(item) && item?.id)
                 .map(item => String(item.id))
         );
         const eventosCalendario = responses.flatMap(({ response }) => response.data.items || []);
@@ -1318,7 +1319,7 @@ app.get('/api/disponibilidade', async (req, res) => {
         const inicioConsulta = Date.parse(timeMin);
         const fimConsulta = Date.parse(timeMax);
         const bloqueiosOficializadosSemId = agendamentos
-            .filter(item => item?.horariosOficializados === true && item?.id
+            .filter(item => horariosHomologados(item) && item?.id
                 && !idsComEventoNoCalendario.has(String(item.id)))
             .flatMap(createOfficializedCalendarBlocks)
             .filter(event => {
@@ -3331,12 +3332,19 @@ async function buscarEventosCalendarioParaReserva(etapas, local) {
         })).data.items || []
     })));
 
+    const agendamentos = await getAgendamentos();
+    const officializedRegistrationIds = new Set(
+        agendamentos
+            .filter(item => horariosHomologados(item) && item?.id)
+            .map(item => String(item.id))
+    );
     return respostas.flatMap(({ calendarId, eventos }) => eventos.map(event => ({
         start: event.start?.dateTime || event.start?.date || '',
         end: event.end?.dateTime || event.end?.date || '',
         status: event.status || '',
         registrationId: String(event.extendedProperties?.private?.dac_inscricao_id || ''),
-        local: calendarId === CALENDAR_IDS.igrejinha ? 'igrejinha' : 'teatro'
+        local: calendarId === CALENDAR_IDS.igrejinha ? 'igrejinha' : 'teatro',
+        source: classifyCalendarEventSource(event, officializedRegistrationIds, SERVICE_ACCOUNT_EMAIL)
     }))).filter(event => event.start && event.end);
 }
 
@@ -3386,7 +3394,8 @@ app.post('/api/agendar', async (req, res) => {
         }
         if (scheduleConflictsWithCalendarEvents(etapas, eventosCalendario, MINIMUM_REST_INTERVAL_MINUTES, {
             compareDifferentLocations: UNIFICAR_ESPACOS,
-            firstLocation: localKey
+            firstLocation: localKey,
+            allowCompetition: PERMITIR_DISPUTA
         })) {
             return res.status(409).json({
                 error: 'Mantenha pelo menos 1 hora livre entre este horário e outros agendamentos do espaço.'
@@ -3548,7 +3557,8 @@ app.post('/api/finalizar-inscricao-teste', async (req, res) => {
             if (scheduleConflictsWithCalendarEvents(etapasParaFinalizar, eventosCalendario, MINIMUM_REST_INTERVAL_MINUTES, {
                 compareDifferentLocations: UNIFICAR_ESPACOS,
                 firstLocation: agendamento.local,
-                excludeRegistrationId: id
+                excludeRegistrationId: id,
+                allowCompetition: PERMITIR_DISPUTA
             })) {
                 return res.status(409).json({
                     error: 'O horário deixou de estar disponível. Mantenha pelo menos 1 hora livre entre agendamentos.'
@@ -8292,8 +8302,10 @@ app.post('/api/enviar-links-termo', async (req, res) => {
             }
             enviados++;
             const termoLinkEnviadoEm = new Date().toISOString();
+            // O envio do termo é a homologação: os horários bloqueiam de
+            // vez para novas disputas a partir daqui.
             const statusAtualizado = id
-                ? await updateAgendamento(id, { termoLinkEnviadoEm })
+                ? await updateAgendamento(id, { termoLinkEnviadoEm, horariosOficializados: true })
                 : false;
             if (!statusAtualizado) {
                 console.warn(`⚠️ Link do termo enviado, mas o estado não foi salvo para a inscrição ${id || '(sem ID)'}.`);

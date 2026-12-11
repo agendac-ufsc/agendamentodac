@@ -11,6 +11,7 @@ const {
     usesMinimumRestInterval,
     MINIMUM_REST_INTERVAL_MINUTES,
     shouldBlockScheduleConflict,
+    horariosHomologados,
     classifyCalendarEventSource,
     createOfficializedCalendarBlocks
 } = require('./schedule-time-conflicts');
@@ -118,21 +119,30 @@ test('a revalidação de descanso não afeta inscrições criadas antes da regra
     assert.equal(usesMinimumRestInterval({ intervaloDescansoMinutos: 60 }), true);
 });
 
-test('descanso é validado contra eventos do calendário, inclusive eventos de sistema', () => {
-    const evento = {
+test('descanso não bloqueia horário em disputa, só evento manual/homologado', () => {
+    const eventoSistema = {
         start: '2026-11-20T12:00:00-03:00',
         end: '2026-11-20T13:00:00-03:00',
         local: 'teatro',
         source: 'sistema'
     };
+    const eventoManual = { ...eventoSistema, source: 'manual' };
+    const mesmoHorario = { evento: { data: '2026-11-20', horario: '12:00 às 13:00' } };
     const trintaMinutosDepois = { evento: { data: '2026-11-20', horario: '13:30 às 14:00' } };
     const umaHoraDepois = { evento: { data: '2026-11-20', horario: '14:00 às 15:00' } };
 
-    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [evento]), true);
-    assert.equal(scheduleConflictsWithCalendarEvents(umaHoraDepois, [evento]), false);
-    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [evento], 60, {
+    // Em disputa (sistema, não homologado): mesmo horário pode ser escolhido.
+    assert.equal(scheduleConflictsWithCalendarEvents(mesmoHorario, [eventoSistema], 60, { allowCompetition: true }), false);
+    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [eventoSistema], 60, { allowCompetition: true }), false);
+    // Sem disputa, evento de sistema volta a exigir o descanso.
+    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [eventoSistema], 60, { allowCompetition: false }), true);
+    // Manual/homologado exige 1h mesmo com disputa permitida.
+    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [eventoManual], 60, { allowCompetition: true }), true);
+    assert.equal(scheduleConflictsWithCalendarEvents(umaHoraDepois, [eventoManual], 60, { allowCompetition: true }), false);
+    assert.equal(scheduleConflictsWithCalendarEvents(trintaMinutosDepois, [eventoManual], 60, {
         compareDifferentLocations: false,
-        firstLocation: 'igrejinha'
+        firstLocation: 'igrejinha',
+        allowCompetition: true
     }), false);
 });
 
@@ -140,6 +150,17 @@ test('horários oficializados bloqueiam conflitos mesmo com disputa permitida', 
     assert.equal(shouldBlockScheduleConflict({ horariosOficializados: true }, true), true);
     assert.equal(shouldBlockScheduleConflict({ horariosOficializados: false }, true), false);
     assert.equal(shouldBlockScheduleConflict({ horariosOficializados: false }, false), true);
+});
+
+test('envio do termo homologa os horários; só avaliado continua em disputa', () => {
+    // Avaliado mas sem termo: continua disputável.
+    assert.equal(horariosHomologados({}), false);
+    assert.equal(shouldBlockScheduleConflict({}, true), false);
+    // Termo enviado (inclusive registro antigo sem a marca): bloqueia.
+    assert.equal(horariosHomologados({ termoLinkEnviadoEm: '2026-12-11T12:00:00.000Z' }), true);
+    assert.equal(shouldBlockScheduleConflict({ termoLinkEnviadoEm: '2026-12-11T12:00:00.000Z' }, true), true);
+    // Reverter a oficialização no admin libera de novo.
+    assert.equal(horariosHomologados({ termoLinkEnviadoEm: '2026-12-11T12:00:00.000Z', horariosOficializados: false }), false);
 });
 
 test('evento de inscrição oficializada é tratado como bloqueio manual', () => {
@@ -237,20 +258,29 @@ for (const file of ['index-teste.html', 'index.html']) {
         assert.equal(filterByLocal(eventos, 'Igrejinha da UFSC', false).length, 1);
     });
 
-    test(`${file} bloqueia início com menos de uma hora de descanso`, () => {
+    test(`${file} descanso de 1h só bloqueia evento manual/homologado, não horário em disputa`, () => {
         const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
         const restSource = extractFunction(html, 'getCalendarRestConflictStatus');
-        const checkRest = vm.runInNewContext(`(${restSource})`);
-        const evento = {
+        const checkRestDisputa = vm.runInNewContext(`(${restSource})`, { permitirDisputa: true });
+        const checkRestSemDisputa = vm.runInNewContext(`(${restSource})`, { permitirDisputa: false });
+        const eventoSistema = {
             start: '2026-11-20T12:00:00-03:00',
             end: '2026-11-20T13:00:00-03:00',
             source: 'sistema'
         };
+        const eventoManual = { ...eventoSistema, source: 'manual' };
 
-        assert.equal(checkRest([evento], '2026-11-20', 13 * 60 + 30, 14 * 60), true);
-        assert.equal(checkRest([evento], '2026-11-20', 14 * 60, 15 * 60), false);
-        assert.equal(checkRest([evento], '2026-11-20', 11 * 60, 12 * 60), true);
-        assert.equal(checkRest([evento], '2026-11-20', 10 * 60, 11 * 60), false);
-        assert.equal(checkRest([{ start: '2026-11-20', end: '2026-11-21' }], '2026-11-20', 14 * 60, 15 * 60), true);
+        // Em disputa: mesmo horário e vizinhos ficam selecionáveis (amarelo).
+        assert.equal(checkRestDisputa([eventoSistema], '2026-11-20', 12 * 60, 13 * 60), false);
+        assert.equal(checkRestDisputa([eventoSistema], '2026-11-20', 13 * 60 + 30, 14 * 60), false);
+        assert.equal(checkRestDisputa([eventoSistema], '2026-11-20', 11 * 60, 12 * 60), false);
+        // Sem disputa: sistema volta a exigir o descanso.
+        assert.equal(checkRestSemDisputa([eventoSistema], '2026-11-20', 13 * 60 + 30, 14 * 60), true);
+        // Manual/homologado: descanso vale mesmo com disputa.
+        assert.equal(checkRestDisputa([eventoManual], '2026-11-20', 13 * 60 + 30, 14 * 60), true);
+        assert.equal(checkRestDisputa([eventoManual], '2026-11-20', 14 * 60, 15 * 60), false);
+        assert.equal(checkRestDisputa([eventoManual], '2026-11-20', 11 * 60, 12 * 60), true);
+        assert.equal(checkRestDisputa([eventoManual], '2026-11-20', 10 * 60, 11 * 60), false);
+        assert.equal(checkRestDisputa([{ start: '2026-11-20', end: '2026-11-21' }], '2026-11-20', 14 * 60, 15 * 60), true);
     });
 }

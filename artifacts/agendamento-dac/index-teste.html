@@ -1941,6 +1941,11 @@
             };
 
             return Array.from(events || []).some(event => {
+                // Em disputa (solicitado via sistema, ainda não homologado
+                // pelo termo) o horário pode ser escolhido por outra
+                // inscrição: o descanso de 1h não bloqueia. Só evento
+                // manual/homologado (source 'manual') exige o intervalo.
+                if (typeof permitirDisputa !== 'undefined' && permitirDisputa && event && event.source === 'sistema') return false;
                 const eventStart = timestampFor(event && event.start);
                 const eventEnd = timestampFor(event && event.end);
                 if (eventStart === null || eventEnd === null || eventEnd <= eventStart) return false;

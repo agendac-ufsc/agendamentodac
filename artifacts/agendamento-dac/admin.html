@@ -2037,7 +2037,9 @@ function renderTabela() {
         const p = item.primeiraEtapa;
         const originalIndex = allUnificados.indexOf(item);
         const idInscricao = p.id ? String(p.id) : '';
-        const horariosOficializados = p.horariosOficializados === true;
+        // Termo enviado = homologado (registros antigos podem não ter a marca).
+        const horariosOficializados = p.horariosOficializados === true
+            || (Boolean(p.termoLinkEnviadoEm) && p.horariosOficializados !== false);
         const oficializacaoBadge = horariosOficializados
             ? '<span class="status-badge st-completo" title="Os horários desta inscrição estão bloqueados para novas disputas" style="margin-left:6px">Oficializado</span>'
             : '';
