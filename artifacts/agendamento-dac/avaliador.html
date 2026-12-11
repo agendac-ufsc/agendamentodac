@@ -657,10 +657,16 @@ function obterChavesRubricaNiveis() {
 }
 
 function limparSessaoAvaliador() {
-    localStorage.removeItem('dac_role');
+    // Só as chaves do avaliador: a sessão de admin é separada e não pode
+    // ser apagada (nem sobrescrita) por este painel.
+    localStorage.removeItem('dac_viewer_role');
     localStorage.removeItem('dac_viewer_email');
     localStorage.removeItem('dac_viewer_nome');
-    localStorage.removeItem('dac_ts');
+    localStorage.removeItem('dac_viewer_ts');
+    if (localStorage.getItem('dac_role') === 'viewer') {
+        localStorage.removeItem('dac_role');
+        localStorage.removeItem('dac_ts');
+    }
     viewerEmail = '';
     viewerNome = '';
     viewerCanDeleteInscricoes = false;
@@ -704,14 +710,9 @@ setTimeout(() => clearInterval(limparLoginIntervalo), 5000);
 
 // Restaurar a sessão consultando o servidor; o navegador não decide a permissão.
 (function restore(){
-    const role = localStorage.getItem('dac_role');
-    const email = localStorage.getItem('dac_viewer_email');
-    const ts = parseInt(localStorage.getItem('dac_ts')||'0', 10);
-    const SESSION_MS = 8 * 3600 * 1000;
-    if (role !== 'viewer' || !email || (Date.now() - ts) >= SESSION_MS) {
-        if (role === 'viewer') limparSessaoAvaliador();
-        return;
-    }
+    // Quem decide é o servidor (cookie de sessão do avaliador). Não usar
+    // um papel salvo compartilhado com o /admin: logar como admin lá
+    // apagava a restauração daqui, e vice-versa.
     fetch('/api/auth/viewer/session', { cache: 'no-store' })
         .then(async response => {
             const data = await response.json().catch(() => ({}));
@@ -725,9 +726,10 @@ setTimeout(() => clearInterval(limparLoginIntervalo), 5000);
             viewerNome = data.nome || data.email;
             viewerCanDeleteInscricoes = data.podeExcluirInscricoes === true;
             viewerSomenteLeitura = data.somenteLeitura === true;
+            localStorage.setItem('dac_viewer_role', 'viewer');
             localStorage.setItem('dac_viewer_email', data.email);
             localStorage.setItem('dac_viewer_nome', viewerNome);
-            localStorage.setItem('dac_ts', Date.now());
+            localStorage.setItem('dac_viewer_ts', Date.now());
             initApp();
         })
         .catch(() => { /* falha de rede: mantém a sessão salva para tentar de novo */ });
@@ -757,10 +759,10 @@ async function doLogin() {
             viewerNome = d.nome || d.email;
             viewerCanDeleteInscricoes = d.podeExcluirInscricoes === true;
             viewerSomenteLeitura = d.somenteLeitura === true;
-            localStorage.setItem('dac_role', 'viewer');
+            localStorage.setItem('dac_viewer_role', 'viewer');
             localStorage.setItem('dac_viewer_email', d.email);
             localStorage.setItem('dac_viewer_nome', viewerNome);
-            localStorage.setItem('dac_ts', Date.now());
+            localStorage.setItem('dac_viewer_ts', Date.now());
             initApp();
         } else {
             errEl.textContent = d.message || 'Acesso negado.';

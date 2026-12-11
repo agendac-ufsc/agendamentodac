@@ -1157,8 +1157,8 @@ async function doLogin() {
             const d = await r.json();
             if (d.success) {
                 userRole = 'admin';
-                localStorage.setItem('dac_role', 'admin');
-                localStorage.setItem('dac_ts', Date.now());
+                localStorage.setItem('dac_admin_role', 'admin');
+                localStorage.setItem('dac_admin_ts', Date.now());
                 initApp();
             } else {
                 errEl.textContent = d.message || 'Senha incorreta.';
@@ -1172,9 +1172,9 @@ async function doLogin() {
             if (d.success) {
                 userRole = 'viewer';
                 viewerEmail = d.email;
-                localStorage.setItem('dac_role', 'viewer');
+                localStorage.setItem('dac_viewer_role', 'viewer');
                 localStorage.setItem('dac_viewer_email', d.email);
-                localStorage.setItem('dac_ts', Date.now());
+                localStorage.setItem('dac_viewer_ts', Date.now());
                 initApp();
             } else {
                 errEl.textContent = d.message || 'Acesso negado.';
@@ -1188,16 +1188,13 @@ async function doLogin() {
 }
 
 async function logout() {
-    try {
-        if (userRole === 'admin') {
-            await fetch('/api/auth/admin/logout', { method: 'POST' });
-        } else if (userRole === 'viewer') {
-            await fetch('/api/auth/viewer/logout', { method: 'POST' });
-        }
-    } catch {}
-    localStorage.removeItem('dac_role');
-    localStorage.removeItem('dac_viewer_email');
-    localStorage.removeItem('dac_ts');
+    // Sair encerra as duas sessões (admin e avaliador); senão o refresh
+    // seguinte restauraria a outra e pareceria que não deslogou.
+    try { await fetch('/api/auth/admin/logout', { method: 'POST' }); } catch {}
+    try { await fetch('/api/auth/viewer/logout', { method: 'POST' }); } catch {}
+    ['dac_role', 'dac_ts', 'dac_admin_role', 'dac_admin_ts',
+     'dac_viewer_role', 'dac_viewer_email', 'dac_viewer_ts']
+        .forEach(chave => localStorage.removeItem(chave));
     window.location.assign('/');
 }
 
@@ -4840,41 +4837,65 @@ window.addEventListener('pageshow', () => {
 
 // AUTO-LOGIN (sessão salva, validada no servidor)
 // ══════════════════════════════════════════════════
-(function checkSavedSession() {
-    const role = localStorage.getItem('dac_role');
-    const ts = parseInt(localStorage.getItem('dac_ts') || '0');
-    const TTL = 8 * 60 * 60 * 1000; // 8 horas
-    if (!role || (Date.now() - ts) >= TTL) return;
-    // Só apaga a sessão salva quando o servidor confirma 401 (sessão
-    // inválida/expirada). Falha transitória não desloga: um refresh
-    // posterior tenta validar de novo.
-    const limparSessaoSalva = () => {
+(async function checkSavedSession() {
+    // Quem decide é o servidor (cookie de sessão), não um papel salvo no
+    // navegador: a chave antiga dac_role era compartilhada com o painel do
+    // avaliador, então logar lá fazia o /admin restaurar como 'viewer' e
+    // sumir com as abas de administração no refresh. Aqui a sessão de
+    // admin é conferida primeiro; só sem ela vale a de avaliador.
+    const limparChavesLegadas = () => {
         localStorage.removeItem('dac_role');
-        localStorage.removeItem('dac_viewer_email');
         localStorage.removeItem('dac_ts');
     };
-    if (role === 'viewer') {
-        viewerEmail = localStorage.getItem('dac_viewer_email');
-        fetch('/api/auth/viewer/session', { cache: 'no-store' })
-            .then(async response => {
-                if (response.status === 401) { limparSessaoSalva(); return; }
-                const data = await response.json().catch(() => ({}));
-                if (!response.ok || !data.success) return;
-                userRole = role;
-                viewerEmail = data.email;
-                initApp();
-            })
-            .catch(() => {});
+    const consultarSessao = async (url) => {
+        try {
+            const response = await fetch(url, { cache: 'no-store' });
+            const data = await response.json().catch(() => ({}));
+            return { status: response.status, ok: response.ok && data.success !== false, data };
+        } catch {
+            return { status: 0, ok: false, data: {} };
+        }
+    };
+
+    let admin = await consultarSessao('/api/auth/admin/session');
+    if (!admin.ok && admin.status !== 401) {
+        // Falha transitória (rede/500): tenta mais uma vez antes de
+        // desistir do admin, para o refresh não cair no modo avaliador.
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        admin = await consultarSessao('/api/auth/admin/session');
+    }
+    if (admin.ok) {
+        userRole = 'admin';
+        localStorage.setItem('dac_admin_role', 'admin');
+        localStorage.setItem('dac_admin_ts', Date.now());
+        limparChavesLegadas();
+        initApp();
         return;
     }
-    fetch('/api/auth/admin/session', { cache: 'no-store' })
-        .then(async response => {
-            if (response.status === 401) { limparSessaoSalva(); return; }
-            if (!response.ok) return;
-            userRole = role;
-            initApp();
-        })
-        .catch(() => {});
+    if (admin.status === 401) {
+        localStorage.removeItem('dac_admin_role');
+        localStorage.removeItem('dac_admin_ts');
+    }
+
+    const viewer = await consultarSessao('/api/auth/viewer/session');
+    if (viewer.ok && viewer.data.email) {
+        userRole = 'viewer';
+        viewerEmail = viewer.data.email;
+        localStorage.setItem('dac_viewer_role', 'viewer');
+        localStorage.setItem('dac_viewer_email', viewer.data.email);
+        localStorage.setItem('dac_viewer_ts', Date.now());
+        limparChavesLegadas();
+        initApp();
+        return;
+    }
+    if (viewer.status === 401) {
+        localStorage.removeItem('dac_viewer_role');
+        localStorage.removeItem('dac_viewer_email');
+        localStorage.removeItem('dac_viewer_ts');
+        limparChavesLegadas();
+    }
+    // Sem sessão válida: fica a tela de login. Falha transitória não
+    // apaga nada, um refresh posterior tenta de novo.
 })();
 
 // Carregar configs quando aba de config for aberta

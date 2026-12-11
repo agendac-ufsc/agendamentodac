@@ -1923,3 +1923,77 @@ test('chave Administração: rótulo no admin, aba Avaliações restrita e cabe�
     assert.doesNotMatch(html, /\.ranking-table th\{[^}]*linear-gradient/);
     assert.match(html, /\.btn-refresh\{background:#2563eb;color:#fff\}/);
 });
+
+test('refresh do admin não cai no modo avaliador por causa do painel do avaliador', async () => {
+    const admin = fs.readFileSync(path.join(__dirname, 'admin.html'), 'utf8');
+    const inicio = admin.indexOf('(async function checkSavedSession() {');
+    assert.notEqual(inicio, -1);
+    const fim = admin.indexOf('})();', inicio) + '})();'.length;
+    const fonte = admin.slice(inicio, fim);
+
+    async function restaurar(respostas) {
+        const storage = new Map([['dac_role', 'viewer'], ['dac_viewer_email', 'cristiano@exemplo']]);
+        const contexto = {
+            userRole: null,
+            viewerEmail: null,
+            localStorage: {
+                getItem: chave => storage.get(chave) ?? null,
+                setItem: (chave, valor) => storage.set(chave, String(valor)),
+                removeItem: chave => storage.delete(chave)
+            },
+            fetch: async (url) => {
+                const fila = respostas[url];
+                const resposta = fila.length > 1 ? fila.shift() : fila[0];
+                return {
+                    status: resposta.status,
+                    ok: resposta.status >= 200 && resposta.status < 300,
+                    json: async () => resposta.data || {}
+                };
+            },
+            setTimeout: (fn) => { fn(); return 0; },
+            initApp: () => { contexto.iniciou = true; }
+        };
+        await vm.runInNewContext(fonte, contexto);
+        return contexto;
+    }
+
+    const sessaoAdmin = { status: 200, data: { success: true } };
+    const sessaoViewer = { status: 200, data: { success: true, email: 'cristiano@exemplo' } };
+    const semSessao = { status: 401, data: {} };
+
+    // Logado nos dois painéis (dac_role legado = viewer): admin vence.
+    let ctx = await restaurar({
+        '/api/auth/admin/session': [sessaoAdmin],
+        '/api/auth/viewer/session': [sessaoViewer]
+    });
+    assert.equal(ctx.userRole, 'admin');
+    assert.equal(ctx.iniciou, true);
+
+    // Falha transitória na sessão admin: tenta de novo, não cai p/ viewer.
+    ctx = await restaurar({
+        '/api/auth/admin/session': [{ status: 500, data: {} }, sessaoAdmin],
+        '/api/auth/viewer/session': [sessaoViewer]
+    });
+    assert.equal(ctx.userRole, 'admin');
+
+    // Sem sessão admin, com sessão de avaliador: modo viewer (só Inscrições).
+    ctx = await restaurar({
+        '/api/auth/admin/session': [semSessao],
+        '/api/auth/viewer/session': [sessaoViewer]
+    });
+    assert.equal(ctx.userRole, 'viewer');
+
+    // Sem nenhuma sessão: fica na tela de login.
+    ctx = await restaurar({
+        '/api/auth/admin/session': [semSessao],
+        '/api/auth/viewer/session': [semSessao]
+    });
+    assert.equal(ctx.userRole, null);
+    assert.equal(ctx.iniciou, undefined);
+
+    // Painéis não compartilham mais a chave de papel.
+    assert.doesNotMatch(admin, /localStorage\.setItem\('dac_role'/);
+    assert.doesNotMatch(html, /localStorage\.setItem\('dac_role'/);
+    assert.match(admin, /localStorage\.setItem\('dac_admin_role', 'admin'\)/);
+    assert.match(html, /localStorage\.setItem\('dac_viewer_role', 'viewer'\)/);
+});
