@@ -1867,12 +1867,13 @@ test('blocos Projetos DAC e Cronograma do evento mostram os dados da inscrição
     assert.match(htmlCronograma, /09\/11\/2026, 08:00 às 18:00 \(Evento\)/);
     assert.doesNotMatch(htmlCronograma, /08\/11\/2026/);
     assert.doesNotMatch(htmlCronograma, /10\/11\/2026/);
-    assert.match(htmlCronograma, /Item 8\.1\.7 — Aprovado/);
+    // O bloco mostra só o cronograma, sem o quadro do item 8.1.7.
+    assert.doesNotMatch(htmlCronograma, /Item 8\.1\.7/);
 
-    // Sem etapas: avisa e o item 8.1.7 fica não verificável.
+    // Sem etapas: só o aviso, também sem o quadro do 8.1.7.
     const htmlSemCronograma = helpers.renderBlocoDadosCriterio('cronograma', { primeiraEtapa: {} });
     assert.match(htmlSemCronograma, /Sem dias de evento agendados via site/);
-    assert.match(htmlSemCronograma, /Item 8\.1\.7 — Não verificável/);
+    assert.doesNotMatch(htmlSemCronograma, /Item 8\.1\.7/);
 
     // O cronograma fixo saiu da avaliação; o 8.1.7 só aparece fixo quando bloqueia.
     const drawerSource = extractFunction('renderDrawerContent');
