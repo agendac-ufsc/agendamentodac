@@ -72,6 +72,22 @@
       "dest": "/api/[...path].js"
     },
     {
+      "src": "^/api/auth/viewer/session$",
+      "dest": "/api/[...path].js"
+    },
+    {
+      "src": "^/api/auth/viewer/logout$",
+      "dest": "/api/[...path].js"
+    },
+    {
+      "src": "^/api/auth/admin/session$",
+      "dest": "/api/[...path].js"
+    },
+    {
+      "src": "^/api/auth/admin/logout$",
+      "dest": "/api/[...path].js"
+    },
+    {
       "src": "^/api/admin/inscricoes/[^/]+$",
       "dest": "/api/admin-documents.js"
     },

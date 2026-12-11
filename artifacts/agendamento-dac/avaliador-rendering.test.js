@@ -1878,3 +1878,28 @@ test('blocos Projetos DAC e Cronograma do evento mostram os dados da inscrição
     assert.doesNotMatch(drawerSource, /Item 8\.1\.7/);
     assert.doesNotMatch(drawerSource, /renderItem817Box/);
 });
+
+test('finalização não exige critério padrão excluído (ex.: 8.1.8) nem ignora notas salvas em cascata', () => {
+    const server = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    const rota = server.slice(server.indexOf("app.post('/api/save-assessment'"));
+    // A lista de critérios exigidos na finalização exclui os removidos,
+    // igual ao painel (obterChavesRubricaNiveis), senão o salvamento geral
+    // pede um critério que nunca aparece para o avaliador.
+    assert.match(rota, /normalizarCriteriosRemovidos\(await redis\.get\(RUBRICA_REMOVIDOS_KEY\)\)/);
+    assert.match(rota, /\.filter\(chave => !criteriosRemovidos\.includes\(chave\)\)/);
+    // A completude é conferida no conjunto mesclado (cascata + requisição).
+    assert.match(rota, /const valor = scoresAtualizados\[chave\];/);
+});
+
+test('rotas de sessão/logout com dois segmentos estão no vercel.json', () => {
+    const vercel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'vercel.json'), 'utf8'));
+    const srcs = vercel.routes.map(rota => rota.src);
+    for (const rota of [
+        '^/api/auth/viewer/session$',
+        '^/api/auth/viewer/logout$',
+        '^/api/auth/admin/session$',
+        '^/api/auth/admin/logout$'
+    ]) {
+        assert.ok(srcs.includes(rota), `vercel.json deve rotear ${rota} (sem isso a Vercel responde 404)`);
+    }
+});

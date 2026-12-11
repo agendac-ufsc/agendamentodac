@@ -6914,13 +6914,23 @@ app.post('/api/save-assessment', async (req, res) => {
         const customCriterios = rubricaNiveis
             ? normalizarCriteriosCustomizados(await redis.get(RUBRICA_CUSTOM_KEY))
             : [];
+        // Critério padrão excluído na aba Critérios (ex.: 8.1.8, substituído
+        // por um critério novo) não aparece na avaliação, então também não
+        // pode ser exigido na finalização — senão o salvamento geral sempre
+        // falha pedindo um critério que o avaliador nunca vê.
+        const criteriosRemovidos = rubricaNiveis
+            ? normalizarCriteriosRemovidos(await redis.get(RUBRICA_REMOVIDOS_KEY))
+            : [];
         const chavesAvaliacao = rubricaNiveis
             ? [...RUBRICA_NIVEL_CHAVES, ...customCriterios.map(c => c.key)]
+                .filter(chave => !criteriosRemovidos.includes(chave))
             : criteriosAtivos.map(criterio => criterio.id);
         if (finalize === true && !desclassificacao) {
             const niveisValidos = criteriosAtivos.map(criterio => Number(criterio.peso));
+            // Valida o conjunto completo (notas já salvas em cascata + as
+            // deste salvamento), não só o que veio nesta requisição.
             const incompletos = chavesAvaliacao.filter(chave => {
-                const valor = scoresJson[chave];
+                const valor = scoresAtualizados[chave];
                 if (valor === undefined || valor === null || String(valor).trim() === '') return true;
                 const nota = Number(valor);
                 if (!Number.isFinite(nota)) return true;
