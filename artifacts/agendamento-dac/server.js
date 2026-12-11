@@ -6511,7 +6511,7 @@ app.patch('/api/criteria/details', async (req, res) => {
 });
 // Blocos de dados da inscrição que um critério novo pode exibir. Cada bloco
 // é o mesmo conjunto de dados que um critério padrão mostra (8.1.1 a 8.1.8).
-const BLOCOS_DADOS_CRITERIO_IDS = ['destaque', 'viabilidade', 'documentos', 'relevancia', 'gratuidade', 'acessibilidade'];
+const BLOCOS_DADOS_CRITERIO_IDS = ['destaque', 'viabilidade', 'documentos', 'relevancia', 'gratuidade', 'acessibilidade', 'projetos', 'cronograma'];
 
 function normalizarCriteriosCustomizados(raw) {
     const parsed = parseRedisValue(raw);

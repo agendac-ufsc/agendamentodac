@@ -2210,6 +2210,24 @@ function obterDadosGratuidadeDrawer(item) {
     ];
 }
 
+function obterDadosProjetosDrawer(item) {
+    const p = item?.primeiraEtapa || {};
+    const dadosUnificados = p.segundaEtapaTeste;
+    let projetoDac = '';
+    if (p.inscricaoTeste === true && dadosUnificados && typeof dadosUnificados === 'object') {
+        projetoDac = dadosUnificados.projetoDac;
+    } else {
+        const s = item?.segundaEtapa;
+        const headers = Array.isArray(s?.headers) ? s.headers : [];
+        const valores = Array.isArray(s?.valores) ? s.valores : [];
+        const indice = headers.findIndex(header => normalizarCampoDestaqueDrawer(header).includes('projetosdodac'));
+        projetoDac = indice >= 0 ? valores[indice] : '';
+    }
+    return [
+        ['Projeto do DAC', formatarValorDrawer(projetoDac) || 'Não se aplica']
+    ];
+}
+
 function obterDadosAcessibilidadeDrawer(item) {
     const p = item?.primeiraEtapa || {};
     const dadosUnificados = p.segundaEtapaTeste;
@@ -2524,14 +2542,6 @@ function renderDrawerContent(item, existingScores = {}) {
     const pontuacaoObtida = calcularPontuacaoObtida(scoresEmEdicao);
     const dadosInscricao = obterDadosInscricaoDrawer(item);
     const dadosComplementares = obterDadosComplementaresDrawer(item);
-    const nomesEtapas = {ensaio:'Ensaio',montagem:'Montagem',evento:'Evento',desmontagem:'Desmontagem'};
-    const eventos = [];
-    Object.keys(p.etapas || {}).forEach(key => {
-        const itens = Array.isArray(p.etapas[key]) ? p.etapas[key] : [p.etapas[key]];
-        itens.forEach(etapa => {
-            if (etapa) eventos.push({ etapa, tipo: nomesEtapas[key] || key });
-        });
-    });
 
     let html = `
         ${viewerSomenteLeitura ? '<div class="drawer-readonly-notice"><i class="fas fa-eye"></i> Você está como somente leitura: pode acompanhar as avaliações, mas não pode registrar notas.</div>' : ''}
@@ -2547,14 +2557,7 @@ function renderDrawerContent(item, existingScores = {}) {
             <h4 class="drawer-files-heading"><i class="fas fa-paperclip"></i> Arquivos enviados</h4>
             ${renderDocumentosRestantesDrawer(item)}
         </div>
-        <div class="drawer-section">
-            <h4><i class="fas fa-calendar-days"></i> Cronograma agendado</h4>
-            ${eventos.length ? `<ul class="drawer-event-list">${eventos.map(({etapa, tipo}) => `<li>${escapeHtml(formatarEtapaDrawer(etapa, tipo))}</li>`).join('')}</ul>` : '<div class="drawer-empty">Sem etapas agendadas via site.</div>'}
-            <div class="drawer-schedule-eligibility" role="status" aria-live="polite" data-item-817-status="${resultadoItem817.status}" style="margin-top:12px;padding:11px 13px;border:1px solid ${resultadoItem817.status === 'aprovado' ? '#bbf7d0' : resultadoItem817.status === 'reprovado' ? '#fecaca' : '#fde68a'};border-radius:8px;background:${resultadoItem817.status === 'aprovado' ? '#f0fdf4' : resultadoItem817.status === 'reprovado' ? '#fef2f2' : '#fffbeb'};color:${resultadoItem817.status === 'aprovado' ? '#166534' : resultadoItem817.status === 'reprovado' ? '#991b1b' : '#92400e'}">
-                <strong>Item 8.1.7 — ${resultadoItem817.status === 'aprovado' ? 'Aprovado' : resultadoItem817.status === 'reprovado' ? 'Reprovado' : 'Não verificável'}</strong>
-                <span>${escapeHtml(resultadoItem817.detalhe)}</span>
-            </div>
-        </div>
+        ${resultadoItem817.status !== 'aprovado' ? renderItem817Box(resultadoItem817) : ''}
         ${desclassificacao ? `
         <div class="drawer-schedule-eligibility" role="status" aria-live="polite" data-eliminatory-item="${escapeAttr(desclassificacao.item)}" style="margin-top:12px;padding:11px 13px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#991b1b">
             <strong>Item ${escapeHtml(desclassificacao.item)} — Reprovada</strong>
@@ -2746,7 +2749,9 @@ const BLOCOS_DADOS_CRITERIO = [
     { id: 'documentos', titulo: 'Documentos e uploads' },
     { id: 'relevancia', titulo: 'Relevância cultural e impacto social' },
     { id: 'gratuidade', titulo: 'Gratuidade do evento' },
-    { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' }
+    { id: 'acessibilidade', titulo: 'Acessibilidade comunicacional' },
+    { id: 'projetos', titulo: 'Projetos DAC' },
+    { id: 'cronograma', titulo: 'Cronograma do evento' }
 ];
 
 function obterBlocosCriterio(criterionKey) {
@@ -2764,18 +2769,49 @@ function obterBlocosCriterio(criterionKey) {
     return Array.isArray(padrao) ? [...padrao] : [];
 }
 
+function renderItem817Box(resultadoItem817) {
+    const cores = {
+        aprovado: ['#bbf7d0', '#f0fdf4', '#166534', 'Aprovado'],
+        reprovado: ['#fecaca', '#fef2f2', '#991b1b', 'Reprovado']
+    }[resultadoItem817.status] || ['#fde68a', '#fffbeb', '#92400e', 'Não verificável'];
+    return `<div class="drawer-schedule-eligibility" role="status" aria-live="polite" data-item-817-status="${resultadoItem817.status}" style="margin-top:12px;padding:11px 13px;border:1px solid ${cores[0]};border-radius:8px;background:${cores[1]};color:${cores[2]}">
+        <strong>Item 8.1.7 — ${cores[3]}</strong>
+        <span>${escapeHtml(resultadoItem817.detalhe)}</span>
+    </div>`;
+}
+
+function renderCronogramaDrawer(item) {
+    const p = item?.primeiraEtapa || {};
+    const bruto = p.etapas?.evento;
+    const eventos = (Array.isArray(bruto) ? bruto : (bruto ? [bruto] : []))
+        .filter(Boolean)
+        .sort((a, b) => String(a?.data || '').localeCompare(String(b?.data || '')));
+    const lista = eventos.length
+        ? `<ul class="drawer-event-list">${eventos.map(etapa => `<li>${escapeHtml(formatarEtapaDrawer(etapa, 'Evento'))}</li>`).join('')}</ul>`
+        : '<div class="drawer-empty">Sem dias de evento agendados via site.</div>';
+    return `<div class="drawer-section">
+        <h4><i class="fas fa-calendar-days"></i> Cronograma do evento</h4>
+        ${lista}
+        ${renderItem817Box(avaliarItem817(p.etapas))}
+    </div>`;
+}
+
 function renderBlocoDadosCriterio(bloco, item) {
     if (!bloco) return '';
     if (bloco === 'documentos') {
         const conteudo = renderDocumentosDrawer(item, DOCUMENTOS_ITEM_813, '');
         return conteudo ? `<div class="drawer-section">${conteudo}</div>` : '';
     }
+    if (bloco === 'cronograma') {
+        return renderCronogramaDrawer(item);
+    }
     const obterDados = {
         destaque: obterDadosDestaqueDrawer,
         viabilidade: obterDadosViabilidadeDrawer,
         relevancia: obterDadosRelevanciaDrawer,
         gratuidade: obterDadosGratuidadeDrawer,
-        acessibilidade: obterDadosAcessibilidadeDrawer
+        acessibilidade: obterDadosAcessibilidadeDrawer,
+        projetos: obterDadosProjetosDrawer
     }[bloco];
     if (typeof obterDados !== 'function') return '';
     const dados = obterDados(item);

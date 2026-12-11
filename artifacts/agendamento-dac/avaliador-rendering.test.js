@@ -986,6 +986,8 @@ test('critério novo pode exibir um ou mais blocos de dados da inscrição', () 
         obterDadosRelevanciaDrawer: () => [],
         obterDadosGratuidadeDrawer: () => [],
         obterDadosAcessibilidadeDrawer: () => [],
+        obterDadosProjetosDrawer: () => [],
+        renderCronogramaDrawer: () => '',
         renderDocumentosDrawer: () => '<div>Currículo do proponente</div>',
         escapeHtml: valor => String(valor ?? ''),
         renderValueAsHtml: valor => String(valor ?? ''),
@@ -1067,6 +1069,8 @@ test('botão + de adicionar critério só aparece para avaliador autorizado e cr
             obterDadosRelevanciaDrawer: () => [],
             obterDadosGratuidadeDrawer: () => [],
             obterDadosAcessibilidadeDrawer: () => [],
+            obterDadosProjetosDrawer: () => [],
+            renderCronogramaDrawer: () => '',
             renderDocumentosDrawer: () => '',
             renderValueAsHtml: valor => String(valor ?? ''),
             currentAvaliacaoScores: { __nivel_avaliacao_custom_1: 2, __nivel_avaliacao_custom_1_texto: 'Observação salva' },
@@ -1162,6 +1166,8 @@ test('critério padrão exibe o bloco de sempre, o texto fixo e a avaliação; p
             obterDadosRelevanciaDrawer: () => [],
             obterDadosGratuidadeDrawer: () => [],
             obterDadosAcessibilidadeDrawer: () => [],
+            obterDadosProjetosDrawer: () => [],
+            renderCronogramaDrawer: () => '',
             renderDocumentosDrawer: () => '',
             renderValueAsHtml: valor => String(valor ?? ''),
             escapeHtml: valor => String(valor ?? ''),
@@ -1782,4 +1788,94 @@ test('sub-aba troca o avaliador exibido na Votação', () => {
     context.alternarAbaVotacao('tatiana.raquel@ufsc.br');
     const linhaTatiana = linhaDaVotacao(nodes.votacaoRows.innerHTML, 'Canções de Ninar');
     assert.match(linhaTatiana, /<td class="proposal-score">9<\/td>\s*$/);
+});
+
+test('blocos Projetos DAC e Cronograma do evento mostram os dados da inscrição', () => {
+    const context = {
+        DOCUMENTOS_ITEM_813: [],
+        obterDadosDestaqueDrawer: () => [],
+        obterDadosViabilidadeDrawer: () => [],
+        obterDadosRelevanciaDrawer: () => [],
+        obterDadosGratuidadeDrawer: () => [],
+        obterDadosAcessibilidadeDrawer: () => [],
+        renderDocumentosDrawer: () => '',
+        escapeHtml: valor => String(valor ?? ''),
+        renderValueAsHtml: valor => String(valor ?? '')
+    };
+    const source = [
+        extractFunction('formatarValorDrawer'),
+        extractFunction('normalizarCampoDestaqueDrawer'),
+        extractFunction('obterDadosProjetosDrawer'),
+        extractFunction('formatarEtapaDrawer'),
+        extractFunction('avaliarItem817'),
+        extractFunction('renderItem817Box'),
+        extractFunction('renderCronogramaDrawer'),
+        extractFunction('renderBlocoDadosCriterio')
+    ].join('\n');
+    const helpers = vm.runInNewContext(
+        `${source}\n({ obterDadosProjetosDrawer, renderBlocoDadosCriterio })`,
+        context
+    );
+
+    // Inscrição unificada: a resposta vem de segundaEtapaTeste.projetoDac.
+    const itemUnificado = {
+        primeiraEtapa: {
+            inscricaoTeste: true,
+            segundaEtapaTeste: { projetoDac: 'Projeto Igrejinha Musical' }
+        }
+    };
+    assert.equal(
+        JSON.stringify(helpers.obterDadosProjetosDrawer(itemUnificado)),
+        JSON.stringify([['Projeto do DAC', 'Projeto Igrejinha Musical']])
+    );
+
+    // Inscrição do Forms: a resposta vem do cabeçalho da pergunta.
+    const itemForms = {
+        primeiraEtapa: {},
+        segundaEtapa: {
+            headers: ['Tem interesse em inserir a proposta na programação de um dos projetos do DAC? Se sim, qual?'],
+            valores: ['Projeto 12:30']
+        }
+    };
+    assert.equal(
+        JSON.stringify(helpers.obterDadosProjetosDrawer(itemForms)),
+        JSON.stringify([['Projeto do DAC', 'Projeto 12:30']])
+    );
+
+    // Sem resposta (evento pago, pergunta não se aplica).
+    assert.equal(
+        JSON.stringify(helpers.obterDadosProjetosDrawer({ primeiraEtapa: {} })),
+        JSON.stringify([['Projeto do DAC', 'Não se aplica']])
+    );
+
+    const htmlProjetos = helpers.renderBlocoDadosCriterio('projetos', itemUnificado);
+    assert.match(htmlProjetos, /Projeto do DAC/);
+    assert.match(htmlProjetos, /Projeto Igrejinha Musical/);
+
+    // Cronograma: só os dias de evento, sem montagem/ensaio/desmontagem.
+    const itemCronograma = {
+        primeiraEtapa: {
+            etapas: {
+                montagem: [{ data: '2026-11-08', horario: '13:00 às 22:00' }],
+                evento: [{ data: '2026-11-09', horario: '08:00 às 18:00' }],
+                desmontagem: [{ data: '2026-11-10', horario: '08:00 às 12:00' }]
+            }
+        }
+    };
+    const htmlCronograma = helpers.renderBlocoDadosCriterio('cronograma', itemCronograma);
+    assert.match(htmlCronograma, /Cronograma do evento/);
+    assert.match(htmlCronograma, /09\/11\/2026, 08:00 às 18:00 \(Evento\)/);
+    assert.doesNotMatch(htmlCronograma, /08\/11\/2026/);
+    assert.doesNotMatch(htmlCronograma, /10\/11\/2026/);
+    assert.match(htmlCronograma, /Item 8\.1\.7 — Aprovado/);
+
+    // Sem etapas: avisa e o item 8.1.7 fica não verificável.
+    const htmlSemCronograma = helpers.renderBlocoDadosCriterio('cronograma', { primeiraEtapa: {} });
+    assert.match(htmlSemCronograma, /Sem dias de evento agendados via site/);
+    assert.match(htmlSemCronograma, /Item 8\.1\.7 — Não verificável/);
+
+    // O cronograma fixo saiu da avaliação; o 8.1.7 só aparece fixo quando bloqueia.
+    const drawerSource = extractFunction('renderDrawerContent');
+    assert.doesNotMatch(drawerSource, /Cronograma agendado/);
+    assert.match(drawerSource, /resultadoItem817\.status !== 'aprovado'/);
 });
